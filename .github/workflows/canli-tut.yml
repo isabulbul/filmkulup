@@ -1,0 +1,25 @@
+# Supabase ücretsiz planda bir hafta kullanılmayan projeyi duraklatır.
+# Bu iş her gün küçük bir istek atarak kulüp ara verdiğinde de veritabanını açık tutar.
+name: Veritabanını canlı tut
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  yokla:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          node -e "
+            global.window = {}; require('./ayar.js');
+            const a = window.AYAR;
+            if (!a.supabaseAdresi) { console.log('ayar.js boş, atlandı'); process.exit(0); }
+            fetch(a.supabaseAdresi.replace(/\/+\$/, '') + '/rest/v1/rpc/fk_cikis', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', apikey: a.supabaseAnahtari },
+              body: JSON.stringify({ p_token: 'yoklama' })
+            }).then(y => { console.log(y.status); process.exit(y.ok ? 0 : 1); });
+          "

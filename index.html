@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Film Kulübü</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Film öner, oyla, izle, puanla.">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#b0102b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Film Kulübü">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="ikonlar/ikon-192.png">
+<link rel="apple-touch-icon" href="ikonlar/ikon-180.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Extra+Condensed:wght@800&family=Sofia+Sans:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="stil.css">
+</head>
+<body>
+<header id="ust" hidden>
+  <strong id="kulupAdi"></strong>
+  <button id="profilDugme" type="button" aria-label="Profil ve kulüp"></button>
+</header>
+<main id="icerik" tabindex="-1"><p class="bekle">Yükleniyor</p></main>
+<nav id="alt" hidden aria-label="Bölümler">
+  <a href="#hafta"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v8a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2z"/><path d="M15 7v10" stroke-dasharray="2 2.6"/></svg>Bu hafta</a>
+  <a href="#adaylar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V4M19 20v-6"/></svg>Adaylar</a>
+  <a href="#oner"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.2 16.2 21 21M11 8v6M8 11h6"/></svg>Film öner</a>
+  <a href="#izlenenler"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z"/></svg>İzlenenler</a>
+</nav>
+<dialog id="pencere" aria-labelledby="pencereBaslik"></dialog>
+<div id="bildirim" role="status" aria-live="polite"></div>
+<script src="ayar.js"></script>
+<script src="uygulama.js"></script>
+</body>
+</html>
