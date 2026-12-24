@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261224155428';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261224160050';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
 const TURLER = { Drama: 'Dram', Comedy: 'Komedi', Action: 'Aksiyon', Adventure: 'Macera', Animation: 'Animasyon', Crime: 'Suç',
@@ -345,13 +345,41 @@ async function bildirimEsle() {
   try { abonelik = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); } catch { /* kayıt yok sayılır */ }
   kayitOkundu = true;
   if (!token) return;
-  if (!abonelik) { ciz(); return; }   // izin var ama kayıt yok: kart şimdi görünür
+  if (!abonelik) { ciz(); izinSonradanVerildi(); return; }   // izin var ama kayıt yok: kart şimdi görünür
   try { await aboneKaydet(abonelik); } catch { eslendi = false; }
+}
+
+// Chrome bazen izin penceresini hiç açmadan isteği engeller; ne yapılacağı burada anlatılır.
+const izinAdimlari = () => /Android/.test(navigator.userAgent)
+  ? `<ol class="adimlar"><li>Adres çubuğunun solundaki simgeye dokun (üstü çizili zil ya da ayar simgesi).</li>
+      <li><b>İzinler</b> ya da <b>Bildirimler</b> satırını aç, bildirimlere <b>izin ver</b>.</li>
+      <li>Buraya dön. İzin gelince bildirimler kendiliğinden açılır.</li></ol>
+      <p class="soluk kucuk-yazi">Simge ya da satır yoksa: Chrome'da üç nokta, Ayarlar, Site ayarları, Bildirimler. Oradan ${esc(location.host)} için izin ver. Telefon ayarlarında Chrome'un bildirimleri de açık olmalı.</p>`
+  : `<ol class="adimlar"><li>Telefonun ya da tarayıcının ayarlarında Film Kulübü için bildirimlere izin ver.</li><li>Uygulamayı kapatıp yeniden aç.</li></ol>`;
+function izinYardimi() {
+  pencereAc(`<h2 id="pencereBaslik">Bildirim izni kapalı</h2><p class="soluk" style="margin-top:8px">Tarayıcı izin vermedi ya da soruyu göstermeden engelledi.</p>
+    ${izinAdimlari()}<div class="dugmeler"><button class="d" data-is="bildirim-ac">Yeniden dene</button></div>`);
 }
 
 async function bildirimAc() {
   // İzin penceresi yalnızca dokunuşun hemen ardından açılabilir, bu yüzden ilk adım bu
-  if (await Notification.requestPermission() !== 'granted') throw new Error('Bildirim izni verilmedi.');
+  yazar.yaz('fk_bildirim_istedi', '1');
+  if (await Notification.requestPermission() !== 'granted') { izinYardimi(); return false; }
+  await telefonuKaydet();
+  return true;
+}
+
+// Android'de Chrome'un sorusu kendiliğinden kapanabilir; izin sonradan site bilgilerinden verilirse buradan tamamlanır.
+async function izinSonradanVerildi() {
+  if (Notification.permission !== 'granted' || abonelik || !token || !D?.bildirim?.anahtar || !yazar.oku('fk_bildirim_istedi')) return;
+  try { await telefonuKaydet(); } catch { return; }
+  if (pencere.open) pencere.close();
+  ciz(); bildir('Bildirimler açıldı.');
+}
+
+let kaydediliyor = null;   // izin yanıtı ve izin olayı aynı anda gelebilir; tek kayıt yapılsın
+const telefonuKaydet = () => kaydediliyor ||= telefonuKaydetYap().finally(() => { kaydediliyor = null; });
+async function telefonuKaydetYap() {
   const k = await navigator.serviceWorker.ready;
   let a = await k.pushManager.getSubscription();
   const secenek = { userVisibleOnly: true, applicationServerKey: anahtarBayt() };
@@ -361,13 +389,14 @@ async function bildirimAc() {
 }
 
 async function bildirimKapat() {
+  yazar.yaz('fk_bildirim_istedi', null);
   const a = abonelik; abonelik = null;
   if (!a) return;
   try { await cagir('fk_abone_sil', { p_token: token, p_adres: a.endpoint }); } finally { await a.unsubscribe().catch(() => {}); }
 }
 
 function bildirimDavetKarti() {
-  if (bildirimDurumu() !== 'kapali' || yazar.oku('fk_bildirim_sonra')) return '';
+  if (!['kapali', 'engelli'].includes(bildirimDurumu()) || yazar.oku('fk_bildirim_sonra')) return '';
   return `<section class="kart"><h2>Haberin olsun</h2><p class="soluk">Haftanın filmi, yeni öneriler ve sohbet mesajları için bildirim al.</p>
     <div class="yan-yana"><button class="d" data-is="bildirim-ac">${ik('zil')}Bildirimleri aç</button><button class="d ikinci kucuk" data-is="bildirim-sonra">Şimdi değil</button></div></section>`;
 }
@@ -376,8 +405,9 @@ function bildirimAyari() {
   const d = bildirimDurumu();
   if (d === 'yok') return '';
   const metin = { ekle: "iPhone'da bildirim için uygulamayı ana ekrana ekle (Paylaş, sonra Ana Ekrana Ekle) ve oradan aç.", desteksiz: 'Bu tarayıcı bildirimleri desteklemiyor.',
-    engelli: 'Bildirim izni kapalı. Telefonunun ayarlarından Film Kulübü için bildirimlere izin ver, sonra uygulamayı yeniden aç.' }[d];
+    engelli: '' }[d];
   return `<h3>Bildirimler</h3>${metin ? `<p class="soluk" style="margin-top:6px">${metin}</p>`
+    : d === 'engelli' ? `<p class="soluk" style="margin-top:6px">Bildirim izni kapalı.</p><div class="dugmeler" style="margin-top:10px"><button class="d ikinci" data-is="izin-yardim">Nasıl açılır?</button></div>`
     : d === 'kapali' ? `<div class="dugmeler" style="margin-top:10px"><button class="d ikinci" data-is="bildirim-ac">${ik('zil')}Bu telefonda bildirimleri aç</button></div>`
     : `<div class="secimler">${TERCIHLER.map(([k, ad]) => `<label class="secim"><span>${ad}</span><input type="checkbox" role="switch" data-tercih="${k}" ${D.bildirim.tercih[k] ? 'checked' : ''}></label>`).join('')}</div>
        <button class="metin" data-is="bildirim-kapat">Bu telefonda bildirimleri kapat</button>`}`;
@@ -616,7 +646,8 @@ const ISLER = {
     i.hidden = !ac; d.setAttribute('aria-expanded', ac);
   },
   'mesaj-sil': d => onayla(d, d.dataset.onay, () => dugmeyle(d, async () => mesajAl(d.dataset.film, await cagir('fk_mesaj_sil', { p_token: token, p_mesaj: +d.dataset.id })))),
-  'bildirim-ac': d => dugmeyle(d, async () => { await bildirimAc(); ciz(); if (pencere.open) profilAc(); bildir('Bildirimler açıldı.'); }),
+  'bildirim-ac': d => dugmeyle(d, async () => { if (!await bildirimAc()) return ciz(); ciz(); if (pencere.open) profilAc(); bildir('Bildirimler açıldı.'); }),
+  'izin-yardim': izinYardimi,
   'bildirim-kapat': d => dugmeyle(d, async () => { await bildirimKapat(); yazar.yaz('fk_bildirim_sonra', '1'); ciz(); profilAc(); bildir('Bu telefona bildirim gelmeyecek.'); }),
   'bildirim-sonra': () => { yazar.yaz('fk_bildirim_sonra', '1'); ciz(); bildir('Profilinden istediğin zaman açabilirsin.'); },
   async davet() {
@@ -711,6 +742,10 @@ navigator.serviceWorker?.addEventListener('message', e => {
 });
 document.addEventListener('error', e => { if (e.target.tagName === 'IMG') e.target.remove(); }, true);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', gorunumUygula);
+if ('Notification' in window) {
+  navigator.permissions?.query({ name: 'notifications' }).then(p => { p.onchange = izinSonradanVerildi; }).catch(() => {});
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) izinSonradanVerildi(); });   // ayarlardan dönünce
+}
 addEventListener('hashchange', () => { if (D) ciz(); else if (!token) girisCiz(); });
 
 // Yeni sürüm yayınlandıysa sayfayı yeniler; yarım kalmış yazı varsa bekler.

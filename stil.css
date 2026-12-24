@@ -140,6 +140,10 @@ select option { color: #12161d; background: #fff; }
 .secim input:checked { background: radial-gradient(circle at 33px 50%, #fff 11px, transparent 11.5px), light-dark(#24863f, #3fae5e); }
 .secim input:focus-visible { outline: 2px solid var(--odak); outline-offset: 2px; }
 
+.adimlar { margin: 14px 0; padding-left: 22px; }
+.adimlar li { margin-top: 10px; padding-left: 4px; }
+.adimlar li::marker { font-weight: 650; }
+
 /* Sohbet */
 .sohbet { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .sohbet h2 { margin-bottom: 6px; }
