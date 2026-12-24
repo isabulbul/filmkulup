@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261224140902';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261224143443';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
 const TURLER = { Drama: 'Dram', Comedy: 'Komedi', Action: 'Aksiyon', Adventure: 'Macera', Animation: 'Animasyon', Crime: 'Suç',
@@ -54,13 +54,15 @@ const islem = async (ad, veri) => { durumAl(await cagir(ad, { p_token: token, ..
 let cizimBekliyor = false;
 async function yenile() {
   if (!token) return;
-  if (!durumAl(await cagir('fk_durum', { p_token: token }))) return;
+  const degisti = durumAl(await cagir('fk_durum', { p_token: token }));
+  bildirimEsle();
+  if (!degisti) return;
   if (document.activeElement?.dataset.mesaj) cizimBekliyor = true;   // mesaj yazılırken klavye kapanmasın
   else ciz();
 }
 
 function oturumuKapat() {
-  token = null; D = null; sohbetler.clear(); yazar.yaz('fk_token', null);
+  token = null; D = null; sohbetler.clear(); abonelik = null; eslendi = false; yazar.yaz('fk_token', null);
   if (pencere.open) pencere.close();
   girisCiz();
 }
@@ -127,13 +129,13 @@ function haftaCiz() {
     ${n ? `<div class="mini" aria-hidden="true">${D.adaylar.slice(0, 3).map(a => afis(a.imdb, filmAdi(a.film))).join('')}</div>` : '<span></span>'}
     <a class="d ikinci" href="${n ? '#adaylar' : '#oner'}">${n ? `${n} adayı gör, oy ver` : 'Film öner'}</a></section>`;
   if (!h) {
-    return `<div class="sayfa">${bas}<section class="kart"><h2 style="font-size:24px">${n ? 'Kulübün ilk filmi seçiliyor' : 'İlk filmi sen öner'}</h2>
+    return `<div class="sayfa">${bas}${bildirimDavetKarti()}<section class="kart"><h2 style="font-size:24px">${n ? 'Kulübün ilk filmi seçiliyor' : 'İlk filmi sen öner'}</h2>
       <p class="soluk">${n ? 'En çok oyu alan aday, haftanın filmi olacak.' : 'Bir film öner, arkadaşların da önersin. Sonra birlikte oylayın.'}</p>
       ${n ? '' : `<div class="dugmeler"><a class="d" href="#oner">${ik('ara')}Film öner</a></div>`}</section>${n ? siradaki : ''}</div>`;
   }
   const f = h.film, izledi = new Set(h.izleyen);
   const kisiler = [...h.izleyen, ...D.uyeler.map(u => u.ad).filter(a => !izledi.has(a))];
-  return `<div class="sayfa">${bas}<section class="kart">
+  return `<div class="sayfa">${bas}${bildirimDavetKarti()}<section class="kart">
       <div class="film-ust">${afis(h.imdb, filmAdi(f), 'medium')}
         <div><h2>${esc(filmAdi(f))}</h2>
           ${f.trAd ? `<p class="asil">${esc(f.ad)}</p>` : ''}
@@ -294,6 +296,75 @@ function okunmamisCiz() {
   $('#alt a').classList.toggle('yeni', !!D?.haftanin && D.haftanin.sonMesaj > okunan() && sayfa() !== 'hafta');
 }
 
+// ---------- Bildirimler ----------
+
+const TERCIHLER = [['film', 'Haftanın filmi belli olunca'], ['hatirlatma', 'Oy vermediysem, bitmesine 3 saat kala'], ['mesaj', 'Sohbete mesaj gelince'], ['oneri', 'Yeni film önerilince']];
+const iosTarayici = /iPhone|iPad|iPod/.test(navigator.userAgent) && !navigator.standalone;
+let abonelik = null;   // bu telefonun bildirim kaydı
+
+function bildirimDurumu() {
+  if (!D?.bildirim) return 'yok';                       // veritabanı henüz güncellenmemiş
+  if (!('PushManager' in window && 'Notification' in window && 'serviceWorker' in navigator)) return iosTarayici ? 'ekle' : 'desteksiz';
+  if (!D.bildirim.anahtar) return 'yok';
+  if (Notification.permission === 'denied') return 'engelli';
+  return abonelik && Notification.permission === 'granted' ? 'acik' : 'kapali';
+}
+
+const anahtarBayt = () => Uint8Array.from(atob(D.bildirim.anahtar.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
+async function aboneKaydet(a) {
+  const { endpoint, keys } = a.toJSON();
+  await cagir('fk_abone', { p_token: token, p_adres: endpoint, p_p256dh: keys.p256dh, p_auth: keys.auth });
+  abonelik = a;
+}
+
+// Telefon bu kaydı ara sıra değiştirebilir; her açılışta bir kez eşitlenir.
+let eslendi = false;
+async function bildirimEsle() {
+  if (eslendi || !D?.bildirim?.anahtar || !('PushManager' in window) || !('Notification' in window) || Notification.permission !== 'granted') return;
+  eslendi = true;
+  try {
+    const k = await navigator.serviceWorker.ready;
+    const a = await k.pushManager.getSubscription();
+    if (!a || !token) return;
+    await aboneKaydet(a);
+    ciz();
+  } catch { eslendi = false; }
+}
+
+async function bildirimAc() {
+  // İzin penceresi yalnızca dokunuşun hemen ardından açılabilir, bu yüzden ilk adım bu
+  if (await Notification.requestPermission() !== 'granted') throw new Error('Bildirim izni verilmedi.');
+  const k = await navigator.serviceWorker.ready;
+  let a = await k.pushManager.getSubscription();
+  const secenek = { userVisibleOnly: true, applicationServerKey: anahtarBayt() };
+  try { a ||= await k.pushManager.subscribe(secenek); }
+  catch { throw new Error('Bildirim servisine ulaşılamadı. Biraz sonra yeniden dene.'); }
+  await aboneKaydet(a);
+}
+
+async function bildirimKapat() {
+  const a = abonelik; abonelik = null;
+  if (!a) return;
+  try { await cagir('fk_abone_sil', { p_token: token, p_adres: a.endpoint }); } finally { await a.unsubscribe().catch(() => {}); }
+}
+
+function bildirimDavetKarti() {
+  if (bildirimDurumu() !== 'kapali' || yazar.oku('fk_bildirim_sonra')) return '';
+  return `<section class="kart"><h2>Haberin olsun</h2><p class="soluk">Haftanın filmi, yeni öneriler ve sohbet mesajları için bildirim al.</p>
+    <div class="yan-yana"><button class="d" data-is="bildirim-ac">${ik('zil')}Bildirimleri aç</button><button class="d ikinci kucuk" data-is="bildirim-sonra">Şimdi değil</button></div></section>`;
+}
+
+function bildirimAyari() {
+  const d = bildirimDurumu();
+  if (d === 'yok') return '';
+  const metin = { ekle: "iPhone'da bildirim için uygulamayı ana ekrana ekle (Paylaş, sonra Ana Ekrana Ekle) ve oradan aç.", desteksiz: 'Bu tarayıcı bildirimleri desteklemiyor.',
+    engelli: 'Bildirim izni kapalı. Telefonunun ayarlarından Film Kulübü için bildirimlere izin ver, sonra uygulamayı yeniden aç.' }[d];
+  return `<h3>Bildirimler</h3>${metin ? `<p class="soluk" style="margin-top:6px">${metin}</p>`
+    : d === 'kapali' ? `<div class="dugmeler" style="margin-top:10px"><button class="d ikinci" data-is="bildirim-ac">${ik('zil')}Bu telefonda bildirimleri aç</button></div>`
+    : `<div class="secimler">${TERCIHLER.map(([k, ad]) => `<label class="secim"><span>${ad}</span><input type="checkbox" role="switch" data-tercih="${k}" ${D.bildirim.tercih[k] ? 'checked' : ''}></label>`).join('')}</div>
+       <button class="metin" data-is="bildirim-kapat">Bu telefonda bildirimleri kapat</button>`}`;
+}
+
 // ---------- Pencereler ----------
 
 function pencereAc(html) {
@@ -375,6 +446,7 @@ function profilAc() {
   pencereAc(`<h2 id="pencereBaslik">${esc(k.ad)}</h2>
     <h3>Davet kodu</h3>
     <div class="kod-satir"><span class="kod">${esc(k.davet)}</span><button class="d kucuk" data-is="davet">${ik('paylas')}Linki paylaş</button></div>
+    ${bildirimAyari()}
     <h3>Görünüm</h3>
     <div class="ray" role="group" aria-label="Görünüm"><button type="button" data-is="tema" aria-label="Açık ya da koyu temaya geç">${ik('tema')}</button>
       ${ZEMINLER.map(([id, ad]) => `<button type="button" data-is="zemin" data-z="${id}" title="${ad}" aria-label="Zemin: ${ad}"><i class="r-${id}"></i></button>`).join('')}</div>
@@ -496,13 +568,18 @@ const ISLER = {
   spoiler(d) { const s = sohbet(d.dataset.id); s.spoiler = !s.spoiler; d.setAttribute('aria-pressed', s.spoiler); },
   'mesaj-sec': d => { const b = d.parentElement.querySelector('[data-is=mesaj-sil]'); b.hidden = !b.hidden; if (!b.hidden) b.scrollIntoView({ block: 'nearest' }); },
   'mesaj-sil': d => onayla(d, d.dataset.onay, () => dugmeyle(d, async () => mesajAl(d.dataset.film, await cagir('fk_mesaj_sil', { p_token: token, p_mesaj: +d.dataset.id })))),
+  'bildirim-ac': d => dugmeyle(d, async () => { await bildirimAc(); ciz(); if (pencere.open) profilAc(); bildir('Bildirimler açıldı.'); }),
+  'bildirim-kapat': d => dugmeyle(d, async () => { await bildirimKapat(); yazar.yaz('fk_bildirim_sonra', '1'); ciz(); profilAc(); bildir('Bu telefona bildirim gelmeyecek.'); }),
+  'bildirim-sonra': () => { yazar.yaz('fk_bildirim_sonra', '1'); ciz(); bildir('Profilinden istediğin zaman açabilirsin.'); },
   async davet() {
     const url = davetLinki(), text = `${D.kulup.ad} seni bekliyor. Film öner, oyla, puanla:`;
     if (navigator.share) { try { await navigator.share({ title: D.kulup.ad, text, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
     try { await navigator.clipboard.writeText(`${text} ${url}`); bildir('Davet linki kopyalandı.'); } catch { bildir(url); }
   },
   cikis: d => onayla(d, d.dataset.onay, async () => {
-    const t = token; oturumuKapat();
+    const t = token;
+    try { await bildirimKapat(); } catch { /* kayıt oturumla birlikte geçersiz kalır */ }
+    oturumuKapat();
     try { await cagir('fk_cikis', { p_token: t }); } catch { /* telefon zaten çıkmış durumda */ }
   })
 };
@@ -570,6 +647,20 @@ document.addEventListener('mousedown', e => { if (e.target.closest('.gonder, .sp
 document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.balon[data-is]')) { e.preventDefault(); e.target.click(); } });
 document.addEventListener('focusout', () => setTimeout(() => { if (cizimBekliyor && !document.activeElement?.dataset.mesaj) ciz(); }, 400));
 pencere.addEventListener('close', () => { if (D) sohbetleriKur(); });
+document.addEventListener('change', async e => {
+  const k = e.target.dataset.tercih;
+  if (!k) return;
+  const kutu = e.target;
+  try { durumAl(await cagir('fk_tercih', { p_token: token, p_tur: k, p_acik: kutu.checked })); }
+  catch (h) { kutu.checked = !kutu.checked; bildir(h.message); }
+});
+// Bildirime dokununca açık uygulama ilgili bölüme geçer
+navigator.serviceWorker?.addEventListener('message', e => {
+  if (!SAYFALAR[e.data?.sayfa]) return;
+  if (pencere.open) pencere.close();
+  if (sayfa() !== e.data.sayfa) location.hash = '#' + e.data.sayfa;
+  yenile().catch(() => {});
+});
 document.addEventListener('error', e => { if (e.target.tagName === 'IMG') e.target.remove(); }, true);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', gorunumUygula);
 addEventListener('hashchange', () => { if (D) ciz(); else if (!token) girisCiz(); });
@@ -594,7 +685,7 @@ setInterval(sohbetYenile, 6000);
 setInterval(gorunumUygula, 600000);  // Günün saati zemini gökyüzünü izler
 setInterval(() => { if (D) for (const k of document.querySelectorAll('[data-kalan]')) k.textContent = kalanYazi(); }, 20000);
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 async function basla() {
   gorunumUygula(); surumDenetle();

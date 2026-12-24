@@ -16,7 +16,16 @@ Bir kez yapılır, yaklaşık 10 dakika sürer. İki ücretsiz hesap gerekir: Su
 3. Depoda Settings > Pages > Deploy from a branch > main / (root) seçin.
 4. Birkaç dakika sonra uygulama `https://KULLANICI.github.io/filmkulup/` adresinde açılır.
 
-## 3. İlk giriş
+## 3. Bildirimler
+
+1. Supabase'de Edge Functions > Deploy a new function > Via Editor yolunu açın. İşlevin adını `bildirim` yapın.
+2. Editördeki örneği silip `bildirim/index.ts` dosyasının tamamını yapıştırın ve Deploy'a basın.
+3. İşlevin Settings bölümünde "Verify JWT" seçeneğini kapatıp kaydedin. İşlev istekten bilgi almaz, yalnızca bekleyen bildirimleri gönderir; bu yüzden açık olması güvenlik sorunu yaratmaz.
+4. `kurulum.sql` sonucundaki "Zamanlayıcı" sütununda "kuruldu" yazmalıdır. En geç beş dakika sonra uygulamada "Bildirimleri aç" kartı görünür.
+
+Başka bir Supabase projesi kullanıyorsanız `kurulum.sql` içindeki `islev_adresi` değerini kendi proje adresinizle değiştirin.
+
+## 4. İlk giriş
 
 İlk giren kişi yönetici olur, bu yüzden linki paylaşmadan önce kendiniz girin. Sonra profil simgesinden "Davet linkini paylaş" düğmesini kullanın.
 
@@ -25,4 +34,6 @@ Bir kez yapılır, yaklaşık 10 dakika sürer. İki ücretsiz hesap gerekir: Su
 - Depo herkese açıktır ama davet kodu depoda yer almaz. Veritabanı tabloları dışarıya kapalıdır; kodu olmayan kimse kulübü göremez.
 - Supabase ücretsiz projeyi bir hafta kullanılmazsa duraklatır. `.github/workflows/canli-tut.yml` her gün küçük bir istek atarak bunu önler. GitHub, 60 gün değişiklik yapılmayan depolarda bu işi durdurabilir; önceden e-posta gönderir, Actions sayfasından yeniden açılır.
 - Üye PIN'ini unutursa yönetici profil ekranından sıfırlar; üye ilk girişinde yeni PIN'ini belirler.
+- Kodda değişiklik yayınlamadan önce `./surum.sh` çalıştırın; açık uygulamalar yeni sürümü buradan anlar.
+- iPhone'da bildirim, yalnızca ana ekrana eklenen uygulamada ve iOS 16.4 veya üstünde çalışır.
 - `kurulum.sql` yeniden çalıştırılırsa veri silinmez.
