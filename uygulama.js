@@ -1,5 +1,6 @@
 'use strict';
 {
+const SURUM = '20261224140902';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
 const TURLER = { Drama: 'Dram', Comedy: 'Komedi', Action: 'Aksiyon', Adventure: 'Macera', Animation: 'Animasyon', Crime: 'Suç',
@@ -573,6 +574,19 @@ document.addEventListener('error', e => { if (e.target.tagName === 'IMG') e.targ
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', gorunumUygula);
 addEventListener('hashchange', () => { if (D) ciz(); else if (!token) girisCiz(); });
 
+// Yeni sürüm yayınlandıysa sayfayı yeniler; yarım kalmış yazı varsa bekler.
+async function surumDenetle() {
+  if (document.hidden || pencere.open || /INPUT|TEXTAREA/.test(document.activeElement?.tagName) || [...sohbetler.values()].some(s => s.taslak)) return;
+  try {
+    const { surum } = await (await fetch('surum.json', { cache: 'no-store' })).json();
+    if (!surum || surum === SURUM || sessionStorage.getItem('fk_surum') === surum) return;
+    sessionStorage.setItem('fk_surum', surum);   // aynı sürüm için tek deneme, döngüye girmesin
+    location.reload();
+  } catch { /* bağlantı yoksa sonra yeniden bakılır */ }
+}
+document.addEventListener('visibilitychange', surumDenetle);
+setInterval(surumDenetle, 300000);
+
 const sessizYenile = () => { if (!document.hidden) yenile().catch(() => {}); };
 document.addEventListener('visibilitychange', sessizYenile);
 setInterval(sessizYenile, 60000);
@@ -583,7 +597,7 @@ setInterval(() => { if (D) for (const k of document.querySelectorAll('[data-kala
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 async function basla() {
-  gorunumUygula();
+  gorunumUygula(); surumDenetle();
   if (!window.AYAR?.supabaseAdresi || !AYAR.supabaseAnahtari) {
     icerik.innerHTML = '<p class="bekle">Kurulum tamamlanmadı: ayar.js dosyasına Supabase adresini ve anahtarını yazın.</p>'; return;
   }
