@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261224160050';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261224162501';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
 const TURLER = { Drama: 'Dram', Comedy: 'Komedi', Action: 'Aksiyon', Adventure: 'Macera', Animation: 'Animasyon', Crime: 'Suç',
@@ -57,6 +57,7 @@ async function yenile() {
   const degisti = durumAl(await cagir('fk_durum', { p_token: token }));
   bildirimEsle();
   if (!degisti) return;
+  okunmamisCiz();   // mesaj yazılırken sayfa yeniden çizilmese de işaretler güncellensin
   if (document.activeElement?.dataset.mesaj) cizimBekliyor = true;   // mesaj yazılırken klavye kapanmasın
   else ciz();
 }
@@ -310,8 +311,22 @@ function sohbetleriKur() {
   sohbetYenile();
 }
 
+const isaretle = (sekme, ad, var_, ek) => {
+  const a = $(`#alt a[href="#${sekme}"]`);
+  a.classList.toggle('yeni', var_);
+  var_ ? a.setAttribute('aria-label', `${ad}, ${ek}`) : a.removeAttribute('aria-label');
+};
 function okunmamisCiz() {
-  $('#alt a').classList.toggle('yeni', !!D?.haftanin && D.haftanin.sonMesaj > okunan() && sayfa() !== 'hafta');
+  isaretle('hafta', 'Bu hafta', !!D?.haftanin && D.haftanin.sonMesaj > okunan() && sayfa() !== 'hafta', 'yeni mesaj var');
+  // Adaylar: bu telefonda henüz görülmemiş, başkasının önerdiği film
+  if (!D) return isaretle('adaylar', 'Adaylar', false);
+  const simdiki = D.adaylar.map(a => a.id);
+  let gorulen; try { gorulen = JSON.parse(yazar.oku('fk_gorulen')); } catch { /* bozuk kayıt yok sayılır */ }
+  if (!Array.isArray(gorulen) || sayfa() === 'adaylar') {   // ilk açılışta eskiler yeni sayılmaz
+    if (JSON.stringify(gorulen) !== JSON.stringify(simdiki)) yazar.yaz('fk_gorulen', JSON.stringify(simdiki));
+    gorulen = simdiki;
+  }
+  isaretle('adaylar', 'Adaylar', D.adaylar.some(a => !a.benimOnerim && !gorulen.includes(a.id)), 'yeni öneri var');
 }
 
 // ---------- Bildirimler ----------
