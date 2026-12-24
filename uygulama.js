@@ -224,9 +224,9 @@ const okunan = () => +yazar.oku('fk_okunan') || 0;
 
 function sohbetKutusu(id, sinif) {
   const s = sohbet(id);
-  return `<section class="sohbet ${sinif}" data-sohbet="${id}"><h2>Sohbet</h2>
-    <div class="mesajlar" role="log" aria-label="Sohbet mesajları" tabindex="0"></div>
-    <form data-form="mesaj" data-id="${id}">
+  return `<section class="sohbet" data-sohbet="${id}">
+    <div class="${sinif}"><h2>Sohbet</h2><div class="mesajlar" role="log" aria-label="Sohbet mesajları" tabindex="0"></div></div>
+    <form class="${sinif} yazma" data-form="mesaj" data-id="${id}">
       <input class="mesaj" data-mesaj="${id}" maxlength="500" autocomplete="off" enterkeyhint="send" placeholder="Mesaj yaz" aria-label="Mesaj" value="${esc(s.taslak)}">
       <button class="yuvarlak gonder" aria-label="Gönder">${ik('gonder')}</button>
       <button type="button" class="spoiler-d" data-is="spoiler" data-id="${id}" aria-pressed="${s.spoiler}">${ik('tamam')}Spoiler içeriyor</button></form></section>`;
@@ -320,7 +320,7 @@ function detayAc(id) {
       ? `<button class="d" data-is="oy" data-id="${k.id}">${k.oyum ? 'Oyumu geri al' : 'Oy ver'}</button>
          ${k.benimOnerim || D.ben.yonetici ? `<button class="d ikinci" data-is="geri-cek" data-id="${k.id}">${k.benimOnerim ? 'Önerimi geri çek' : 'Adaylıktan çıkar'}</button>` : ''}`
       : `<button class="d" data-is="puan" data-id="${k.id}">${k.benim ? `Puanın ${k.benim.puan}, değiştir` : 'İzledim, puan ver'}</button>`}</div>
-    ${!aday ? (k.puanlar ? `<div style="margin-top:28px">${puanListesi(k)}</div>` : '<p class="bilgi">Puanlar ve yorumlar, sen puan verince açılır.</p>') + (k === D.haftanin ? '' : sohbetKutusu(k.id, 'pencerede')) : ''}`);
+    ${!aday ? (k.puanlar ? `<div style="margin-top:28px">${puanListesi(k)}</div>` : '<p class="bilgi">Puanlar ve yorumlar, sen puan verince açılır.</p>') + (k === D.haftanin ? '' : sohbetKutusu(k.id, 'oyuk')) : ''}`);
 }
 
 function puanAc(id) {
