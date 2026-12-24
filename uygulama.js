@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261224152036';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261224152345';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
 const TURLER = { Drama: 'Dram', Comedy: 'Komedi', Action: 'Aksiyon', Adventure: 'Macera', Animation: 'Animasyon', Crime: 'Suç',
@@ -453,8 +453,13 @@ function profilAc() {
     <div class="ray" role="group" aria-label="Görünüm"><button type="button" data-is="tema" aria-label="Açık ya da koyu temaya geç">${ik('tema')}</button>
       ${ZEMINLER.map(([id, ad]) => `<button type="button" data-is="zemin" data-z="${id}" title="${ad}" aria-label="Zemin: ${ad}"><i class="r-${id}"></i></button>`).join('')}</div>
     <h3>${D.uyeler.length} üye</h3>
-    <ul class="uyeler">${D.uyeler.map(u => `<li>${kisi(u.ad)}<span>${esc(u.ad)}${u.id === D.ben.id ? ' (sen)' : ''}${u.yonetici ? '<br><span class="soluk kucuk-yazi">Yönetici</span>' : ''}</span>${
-      y && u.id !== D.ben.id ? `<button class="metin" data-is="yonet" data-islem="pin_sifirla" data-uye="${u.id}" data-onay="PIN sıfırlansın mı?">PIN sıfırla</button><button class="metin sil" data-is="yonet" data-islem="uye_cikar" data-uye="${u.id}" data-onay="Üye çıksın mı?">Çıkar</button>` : ''}</li>`).join('')}</ul>
+    <ul class="uyeler">${D.uyeler.map(u => {
+      const kurucu = u.id === D.uyeler.find(x => x.yonetici)?.id, islem = y && u.id !== D.ben.id && !kurucu;
+      const d = (i, ad, onay, sil) => `<button class="metin ${sil ? 'sil' : ''}" data-is="yonet" data-islem="${i}" data-uye="${u.id}" data-onay="${onay}">${ad}</button>`;
+      return `<li>${kisi(u.ad)}<span>${esc(u.ad)}${u.id === D.ben.id ? ' (sen)' : ''}${u.yonetici ? `<br><span class="soluk kucuk-yazi">${kurucu ? 'Kurucu yönetici' : 'Yönetici'}</span>` : ''}</span>${
+        islem ? `<button class="uc-nokta" type="button" data-is="uye-sec" aria-label="${esc(u.ad)} için seçenekler" aria-expanded="false">${ik('nokta')}</button>
+        <div class="islemler" hidden>${u.yonetici ? d('yonetici_al', 'Yöneticiliği kaldır', 'Kaldırılsın mı?') : d('yonetici_yap', 'Yönetici yap', 'Yönetici olsun mu?')}${d('pin_sifirla', 'PIN sıfırla', 'PIN sıfırlansın mı?')}${d('uye_cikar', 'Çıkar', 'Üye çıksın mı?', 1)}</div>` : ''}</li>`;
+    }).join('')}</ul>
     <h3>Kurallar</h3>
     <p class="soluk" style="margin-top:6px">Oylama her ${GUNLER[k.gun]} ${saatYaz(k.saat)}'${SAAT_EKI[k.saat]} biter. Herkesin ${k.oySiniri} oyu ve aynı anda ${k.oneriSiniri} önerisi olabilir. Eşitlikte, filmi en uzun süredir seçilmeyen üyenin önerisi kazanır. ${k.bekleme} oylamada seçilmeyen film listeden düşer.</p>
     ${y ? `<h3>Yönetim</h3><form data-form="ayar" style="margin-top:10px">
@@ -564,11 +569,16 @@ const ISLER = {
     const i = d.dataset.islem;
     await islem('fk_yonet', { p_islem: i, p_veri: d.dataset.uye ? { uye: d.dataset.uye } : {} });
     if (i === 'simdi_kapat') { pencere.close(); location.hash = '#hafta'; bildir('Haftanın filmi belli oldu.'); return; }
-    profilAc();
-    bildir({ pin_sifirla: 'PIN sıfırlandı. İlk girişte yazacağı PIN yenisi olacak.', uye_cikar: 'Üye çıkarıldı.', davet_yenile: 'Davet kodu yenilendi.' }[i]);
+    const y = pencere.scrollTop; profilAc(); pencere.scrollTop = y;
+    bildir({ yonetici_yap: 'Yönetici yapıldı.', yonetici_al: 'Yöneticiliği kaldırıldı.', pin_sifirla: 'PIN sıfırlandı. İlk girişte yazacağı PIN yenisi olacak.', uye_cikar: 'Üye çıkarıldı.', davet_yenile: 'Davet kodu yenilendi.' }[i]);
   })),
   spoiler(d) { const s = sohbet(d.dataset.id); s.spoiler = !s.spoiler; d.setAttribute('aria-pressed', s.spoiler); },
   'mesaj-sec': d => { const b = d.closest('.m').querySelector('[data-is=mesaj-sil]'); b.hidden = !b.hidden; d.setAttribute('aria-expanded', !b.hidden); if (!b.hidden) b.scrollIntoView({ block: 'nearest' }); },
+  'uye-sec'(d) {
+    const i = d.parentElement.querySelector('.islemler'), ac = i.hidden;
+    for (const x of pencere.querySelectorAll('.islemler')) { x.hidden = true; x.parentElement.querySelector('.uc-nokta').setAttribute('aria-expanded', 'false'); }
+    i.hidden = !ac; d.setAttribute('aria-expanded', ac);
+  },
   'mesaj-sil': d => onayla(d, d.dataset.onay, () => dugmeyle(d, async () => mesajAl(d.dataset.film, await cagir('fk_mesaj_sil', { p_token: token, p_mesaj: +d.dataset.id })))),
   'bildirim-ac': d => dugmeyle(d, async () => { await bildirimAc(); ciz(); if (pencere.open) profilAc(); bildir('Bildirimler açıldı.'); }),
   'bildirim-kapat': d => dugmeyle(d, async () => { await bildirimKapat(); yazar.yaz('fk_bildirim_sonra', '1'); ciz(); profilAc(); bildir('Bu telefona bildirim gelmeyecek.'); }),

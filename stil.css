@@ -260,6 +260,7 @@ dialog[open] { animation: gel .26s cubic-bezier(.2, .8, .2, 1); }
 .uyeler li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; min-height: 56px; padding: 6px 0; border-top: 1px solid var(--cizgi); }
 .uyeler li:first-child { border-top: 0; }
 .uyeler li > span:not(.kisi) { flex: 1 1 110px; }
+.islemler { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 0 20px; padding-left: 54px; }
 .kod-satir { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
 .kod { font-size: 27px; font-weight: 300; letter-spacing: .04em; user-select: all; -webkit-user-select: all; }
 

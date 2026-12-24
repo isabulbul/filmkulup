@@ -565,9 +565,18 @@ begin
     end if;
   elsif p_islem = 'davet_yenile' then
     update kulup.ayarlar set davet_kodu = kulup.rastgele_kod();
-  elsif p_islem in ('pin_sifirla', 'uye_cikar') then
+  elsif p_islem in ('pin_sifirla', 'uye_cikar', 'yonetici_yap', 'yonetici_al') then
     hedef := (p_veri ->> 'uye')::uuid;
     if hedef = u.id then raise exception 'Bunu kendin için yapamazsın.'; end if;
+    -- Sonradan atanan yöneticiler kurucuyu (en eski yönetici) değiştiremez; kulüp yöneticisiz kalmaz.
+    if hedef = (select id from kulup.uyeler where aktif and yonetici order by katilma limit 1) then
+      raise exception 'Kurucu yönetici için bu işlem yapılamaz.';
+    end if;
+    if p_islem in ('yonetici_yap', 'yonetici_al') then
+      update kulup.uyeler set yonetici = (p_islem = 'yonetici_yap') where id = hedef and aktif;
+      if not found then raise exception 'Üye bulunamadı.'; end if;
+      return kulup.durum_json(u);
+    end if;
     delete from kulup.oturumlar where uye_id = hedef;
     delete from kulup.aboneler where uye_id = hedef;
     if p_islem = 'pin_sifirla' then
