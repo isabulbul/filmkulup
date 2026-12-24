@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261224152345';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261224153101';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
 const TURLER = { Drama: 'Dram', Comedy: 'Komedi', Action: 'Aksiyon', Adventure: 'Macera', Animation: 'Animasyon', Crime: 'Suç',
@@ -62,7 +62,7 @@ async function yenile() {
 }
 
 function oturumuKapat() {
-  token = null; D = null; sohbetler.clear(); abonelik = null; eslendi = false; yazar.yaz('fk_token', null);
+  token = null; D = null; sohbetler.clear(); abonelik = null; eslendi = kayitOkundu = false; yazar.yaz('fk_token', null);
   if (pencere.open) pencere.close();
   girisCiz();
 }
@@ -302,14 +302,16 @@ function okunmamisCiz() {
 
 const TERCIHLER = [['film', 'Haftanın filmi belli olunca'], ['hatirlatma', 'Oy vermediysem, bitmesine 3 saat kala'], ['mesaj', 'Sohbete mesaj gelince'], ['oneri', 'Yeni film önerilince']];
 const iosTarayici = /iPhone|iPad|iPod/.test(navigator.userAgent) && !navigator.standalone;
-let abonelik = null;   // bu telefonun bildirim kaydı
+let abonelik = null;       // bu telefonun bildirim kaydı
+let kayitOkundu = false;   // okunana kadar "kapalı" sanılıp kart bir an görünmesin
 
 function bildirimDurumu() {
   if (!D?.bildirim) return 'yok';                       // veritabanı henüz güncellenmemiş
   if (!('PushManager' in window && 'Notification' in window && 'serviceWorker' in navigator)) return iosTarayici ? 'ekle' : 'desteksiz';
   if (!D.bildirim.anahtar) return 'yok';
   if (Notification.permission === 'denied') return 'engelli';
-  return abonelik && Notification.permission === 'granted' ? 'acik' : 'kapali';
+  if (Notification.permission !== 'granted') return 'kapali';
+  return abonelik ? 'acik' : kayitOkundu ? 'kapali' : 'yok';
 }
 
 const anahtarBayt = () => Uint8Array.from(atob(D.bildirim.anahtar.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
@@ -324,13 +326,11 @@ let eslendi = false;
 async function bildirimEsle() {
   if (eslendi || !D?.bildirim?.anahtar || !('PushManager' in window) || !('Notification' in window) || Notification.permission !== 'granted') return;
   eslendi = true;
-  try {
-    const k = await navigator.serviceWorker.ready;
-    const a = await k.pushManager.getSubscription();
-    if (!a || !token) return;
-    await aboneKaydet(a);
-    ciz();
-  } catch { eslendi = false; }
+  try { abonelik = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); } catch { /* kayıt yok sayılır */ }
+  kayitOkundu = true;
+  if (!token) return;
+  if (!abonelik) { ciz(); return; }   // izin var ama kayıt yok: kart şimdi görünür
+  try { await aboneKaydet(abonelik); } catch { eslendi = false; }
 }
 
 async function bildirimAc() {
