@@ -112,13 +112,19 @@ select option { color: #12161d; background: #fff; }
 .afis img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .afis::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .16); }
 
+.imdb { position: relative; display: inline-flex; align-items: center; gap: 5px; margin-top: 6px; padding: 3px 10px; border-radius: 999px; font-size: 14px; line-height: 1.4; color: var(--yazi); text-decoration: none; background: var(--oyuk-2); box-shadow: inset 0 0 0 1px var(--alan-kenar); white-space: nowrap; }
+.imdb::after { content: ""; position: absolute; inset: -9px -6px; }   /* parmakla rahat dokunulsun */
+.imdb b { font-weight: 650; font-variant-numeric: tabular-nums; }
+.imdb .ik { width: 14px; height: 14px; color: var(--soluk); stroke-width: 2.2; }
+.film-alt { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; margin-top: 4px; }
+
 /* Haftanın filmi */
 .film-ust { display: grid; grid-template-columns: minmax(0, 43%) minmax(0, 1fr); gap: 18px; align-items: center; }
 .film-ust .afis { border-radius: 20px; box-shadow: 0 18px 34px -16px var(--golge), 0 4px 10px -4px var(--temas); }
 .film-ust h2 { font-size: clamp(25px, 7.4vw, 34px); line-height: 1.08; letter-spacing: -.03em; hyphens: auto; }
 .film-ust p { color: var(--soluk); font-size: 15px; line-height: 1.4; margin-top: 7px; }
 .film-ust .asil { margin-top: 3px; font-weight: 500; }
-.film-ust .metin { display: inline-flex; align-items: center; gap: 7px; margin: 4px 0 -8px; }
+.film-ust .metin { display: inline-flex; align-items: center; gap: 7px; margin: 6px 0 0; }
 .alinti { margin-top: 18px; display: flex; gap: 12px; align-items: flex-start; }
 .alinti b { display: block; font-size: 14px; font-weight: 600; }
 .alinti p { font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }

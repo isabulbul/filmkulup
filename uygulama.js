@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261224162501';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261224164925';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
 const TURLER = { Drama: 'Dram', Comedy: 'Komedi', Action: 'Aksiyon', Adventure: 'Macera', Animation: 'Animasyon', Crime: 'Suç',
@@ -88,6 +88,7 @@ async function dugmeyle(dugme, is) {
 const filmAdi = f => f.trAd || f.ad;
 const afis = (imdb, ad, boy = 'small') =>
   `<span class="afis"><span>${esc(ad)}</span><img src="https://images.metahub.space/poster/${boy}/${esc(imdb)}/img" alt="" loading="lazy" decoding="async"></span>`;
+const imdbLink = (imdb, f) => `<a class="imdb" href="https://www.imdb.com/title/${esc(imdb)}/" target="_blank" rel="noopener noreferrer" aria-label="${esc(filmAdi(f))} IMDb sayfası${f.imdbPuan ? `, puanı ${esc(f.imdbPuan.replace('.', ','))}` : ''}">IMDb${f.imdbPuan ? ` <b>${esc(f.imdbPuan.replace('.', ','))}</b>` : ''}${ik('dis')}</a>`;
 const kunye = f => [f.yil, f.sure, f.tur].filter(Boolean).map(esc).join(', ');
 const basHarf = ad => [...ad.trim().split(/\s+/)].slice(0, 2).map(x => [...x][0]).join('').toLocaleUpperCase('tr');
 const ik = ad => `<svg class="ik" aria-hidden="true"><use href="#i-${ad}"/></svg>`;
@@ -141,7 +142,7 @@ function haftaCiz() {
         <div><h2>${esc(filmAdi(f))}</h2>
           ${f.trAd ? `<p class="asil">${esc(f.ad)}</p>` : ''}
           <p>${kunye(f)}</p>${f.yonetmen ? `<p>${esc(f.yonetmen)}</p>` : ''}
-          <button class="metin" data-is="detay" data-id="${h.id}">${ik('bilgi')}Ayrıntılar</button></div></div>
+          <div class="film-alt">${imdbLink(h.imdb, f)}<button class="metin" data-is="detay" data-id="${h.id}">${ik('bilgi')}Ayrıntılar</button></div></div></div>
       <div class="oyuk alinti">${kisi(h.oneren)}<div><b>${esc(h.oneren)} önerdi</b>${h.aciklama ? `<p>${esc(h.aciklama)}</p>` : ''}</div></div>
       <div class="izleme"><span>${izledi.size ? `${kisiler.length} kişiden ${izledi.size} kişi izledi` : 'Henüz kimse izlemedi'}</span></div>
       <ul class="kisiler">${kisiler.map(a => `<li title="${esc(a)}" aria-label="${esc(a)}${izledi.has(a) ? ' izledi' : ' henüz izlemedi'}">${kisi(a, izledi.has(a))}</li>`).join('')}</ul>
@@ -158,10 +159,10 @@ function adaylarCiz() {
     ${D.adaylar.length ? `<div class="kart hak"><span><b>${kalan > 0 ? `${kalan} oy hakkın kaldı` : 'Oylarını kullandın'}</b></span><div aria-hidden="true">${Array.from({ length: hak }, (_, i) => `<i class="${i < kalan ? 'var' : ''}"></i>`).join('')}</div></div>
     <ul class="kart liste">${D.adaylar.map(a => `<li>
       <button class="ac" data-is="detay" data-id="${a.id}" aria-label="${esc(filmAdi(a.film))} ayrıntıları">${afis(a.imdb, filmAdi(a.film))}</button>
-      <button class="ac" data-is="detay" data-id="${a.id}"><h2>${esc(filmAdi(a.film))}</h2>
+      <div><button class="ac" data-is="detay" data-id="${a.id}"><h2>${esc(filmAdi(a.film))}</h2>
         <p class="soluk">${[a.film.yil, a.film.yonetmen].filter(Boolean).map(esc).join(', ')}</p>
         <p class="not">${a.aciklama ? `${esc(a.oneren)}: ${esc(a.aciklama)}` : `${esc(a.oneren)} önerdi`}</p>
-        ${a.kalan === 1 ? '<p><span class="etiket">Son haftası</span></p>' : ''}</button>
+        ${a.kalan === 1 ? '<p><span class="etiket">Son haftası</span></p>' : ''}</button>${imdbLink(a.imdb, a.film)}</div>
       <button class="oy" data-is="oy" data-id="${a.id}" aria-pressed="${a.oyum}" aria-label="${esc(filmAdi(a.film))}: ${a.oy} oy. ${a.oyum ? 'Oyunu geri al' : 'Oy ver'}"><b>${a.oy}</b>${a.oyum ? 'Oyladın' : 'Oy ver'}</button></li>`).join('')}</ul>`
     : `<section class="kart"><h2>Henüz aday yok</h2><p class="soluk">İlk öneriyi sen yap, arkadaşların oylasın.</p><div class="dugmeler"><a class="d" href="#oner">${ik('ara')}Film öner</a></div></section>`}</div>`;
 }
@@ -443,7 +444,7 @@ const filmBilgisi = (imdb, f) => `<div class="kunyeli">${afis(imdb, filmAdi(f), 
     ${f.trAd ? `<p><b>${esc(f.ad)}</b></p>` : ''}<p>${kunye(f)}</p>
     ${f.yonetmen ? `<p><span class="soluk">Yönetmen</span><br>${esc(f.yonetmen)}</p>` : ''}
     ${f.oyuncular ? `<p><span class="soluk">Oyuncular</span><br>${esc(f.oyuncular)}</p>` : ''}
-    ${f.imdbPuan ? `<p><span class="soluk">IMDb</span> <b>${esc(f.imdbPuan.replace('.', ','))}</b></p>` : ''}</div></div>
+    <p>${imdbLink(imdb, f)}</p></div></div>
   ${f.ozet ? `<p class="ozet" lang="en">${esc(f.ozet)}</p>` : ''}`;
 
 function detayAc(id) {
