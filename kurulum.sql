@@ -121,7 +121,10 @@ create table if not exists kulup.bildirimler (     -- gönderilmeyi bekleyenler
   zaman timestamptz not null default now()
 );
 alter table kulup.turlar add column if not exists hatirlatildi boolean not null default false;
-alter table kulup.uyeler add column if not exists son_sohbet timestamptz;
+alter table kulup.oturumlar add column if not exists son_sohbet timestamptz;  -- bu cihaz sohbeti en son ne zaman yeniledi
+alter table kulup.aboneler add column if not exists oturum text references kulup.oturumlar on delete cascade;
+alter table kulup.bildirimler add column if not exists hedef uuid references kulup.aboneler on delete cascade;
+alter table kulup.bildirimler add column if not exists sonra timestamptz not null default now();
 alter table kulup.ayarlar add column if not exists islev_adresi text not null
   default 'https://nwiexyvpfabjghfvyudw.supabase.co/functions/v1/bildirim';
 
@@ -189,22 +192,30 @@ begin
   perform kulup.uyandir();
 end $$;
 
--- Bekleyenleri kuyruktan çıkarır, her birini alması gereken telefonlarla döner.
+-- Vakti gelenleri kuyruktan çıkarır, her birini alması gereken telefonlarla döner.
+-- Mesajda, sohbeti o an açık görünen telefon 8 saniye bekletilir: bu arada sohbeti yenilediyse mesajı
+-- zaten görmüştür, yenilemediyse uygulama kapanmıştır ve bildirim gider.
 create or replace function kulup.bildirim_al() returns jsonb
 language sql volatile set search_path = kulup, public as $$
-  with alinan as (delete from kulup.bildirimler returning *)
-  select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'adres', a.adres, 'p256dh', a.p256dh, 'auth', a.auth,
-      'veri', jsonb_build_object('tur', b.tur, 'baslik', b.baslik, 'govde', b.govde, 'sayfa', b.sayfa)) order by b.id), '[]')
-  from alinan b
-  join kulup.uyeler u on u.aktif and u.id is distinct from b.haric
-  join kulup.aboneler a on a.uye_id = u.id
-  left join kulup.tercihler c on c.uye_id = u.id
-  where b.zaman > now() - interval '1 hour'
-    and coalesce(case b.tur when 'film' then c.film when 'hatirlatma' then c.hatirlatma when 'mesaj' then c.mesaj else c.oneri end, true)
-    -- sohbeti o an açık olana mesaj, oy vermiş olana hatırlatma gitmez
-    and (b.tur <> 'mesaj' or u.son_sohbet is null or u.son_sohbet < now() - interval '30 seconds')
-    and (b.tur <> 'hatirlatma' or not exists (
-      select 1 from kulup.oylar o join kulup.turlar t on t.id = o.tur_id where t.kapandi is null and o.uye_id = u.id))
+  with alinan as (delete from kulup.bildirimler where sonra <= now() returning *),
+  eslesen as (
+    select b.*, a.id as abone, a.adres, a.p256dh, a.auth, b.tur = 'mesaj' and coalesce(s.son_sohbet > b.zaman, false) as gordu,
+      b.tur = 'mesaj' and b.hedef is null and coalesce(s.son_sohbet > now() - interval '12 seconds', false) as acik
+    from alinan b
+    join kulup.uyeler u on u.aktif and u.id is distinct from b.haric
+    join kulup.aboneler a on a.uye_id = u.id and (b.hedef is null or b.hedef = a.id)
+    left join kulup.oturumlar s on s.ozet = a.oturum
+    left join kulup.tercihler c on c.uye_id = u.id
+    where b.zaman > now() - interval '1 hour'
+      and coalesce(case b.tur when 'film' then c.film when 'hatirlatma' then c.hatirlatma when 'mesaj' then c.mesaj else c.oneri end, true)
+      and (b.tur <> 'hatirlatma' or not exists (
+        select 1 from kulup.oylar o join kulup.turlar t on t.id = o.tur_id where t.kapandi is null and o.uye_id = u.id))),
+  ertelenen as (
+    insert into kulup.bildirimler (tur, baslik, govde, sayfa, haric, zaman, hedef, sonra)
+    select tur, baslik, govde, sayfa, haric, zaman, abone, now() + interval '8 seconds' from eslesen where acik and not gordu)
+  select coalesce(jsonb_agg(jsonb_build_object('id', abone, 'adres', adres, 'p256dh', p256dh, 'auth', auth,
+      'veri', jsonb_build_object('tur', tur, 'baslik', baslik, 'govde', govde, 'sayfa', sayfa)) order by id), '[]')
+  from eslesen where not acik and not gordu
 $$;
 
 -- Açık turu kapatır. Oy yoksa kazanan seçmez ve false döner.
@@ -504,9 +515,8 @@ create or replace function public.fk_mesajlar(p_token text, p_oneri uuid, p_suru
 language plpgsql security definer set search_path = kulup, public, extensions as $$
 declare u kulup.uyeler := kulup.uye_bul(p_token);
 begin
-  if u.son_sohbet is null or u.son_sohbet < now() - interval '20 seconds' then
-    update kulup.uyeler set son_sohbet = now() where id = u.id;
-  end if;
+  update kulup.oturumlar set son_sohbet = now()
+   where ozet = encode(extensions.digest(p_token, 'sha256'), 'hex') and (son_sohbet is null or son_sohbet < now() - interval '4 seconds');
   return kulup.mesaj_json(u, p_oneri, p_surum);
 end $$;
 
@@ -609,8 +619,9 @@ begin
      or p_p256dh !~ '^[A-Za-z0-9_-]{87}$' or p_auth !~ '^[A-Za-z0-9_-]{22}$' then
     raise exception 'Bu tarayıcının bildirimleri desteklenmiyor.';
   end if;
-  insert into kulup.aboneler (uye_id, adres, p256dh, auth) values (u.id, p_adres, p_p256dh, p_auth)
-  on conflict (adres) do update set uye_id = excluded.uye_id, p256dh = excluded.p256dh, auth = excluded.auth;
+  insert into kulup.aboneler (uye_id, adres, p256dh, auth, oturum)
+  values (u.id, p_adres, p_p256dh, p_auth, encode(extensions.digest(p_token, 'sha256'), 'hex'))
+  on conflict (adres) do update set uye_id = excluded.uye_id, p256dh = excluded.p256dh, auth = excluded.auth, oturum = excluded.oturum;
   delete from kulup.aboneler where uye_id = u.id
     and id not in (select id from kulup.aboneler where uye_id = u.id order by eklenme desc limit 10);
 end $$;

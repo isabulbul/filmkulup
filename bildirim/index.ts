@@ -90,12 +90,19 @@ async function gonder(is: Is, k: { acik: string; gizli: JsonWebKey }) {
 Deno.serve(async () => {
   try {
     const k = await anahtarlar();
-    const [{ isler }] = await sql`select kulup.bildirim_al() as isler`;
-    let giden = 0;
-    for (let i = 0; i < isler.length; i += 20) {
-      giden += (await Promise.all(isler.slice(i, i + 20).map((x: Is) => gonder(x, k)))).filter(Boolean).length;
+    let giden = 0, toplam = 0;
+    for (let tur = 0; tur < 3; tur++) {
+      const [{ isler }] = await sql`select kulup.bildirim_al() as isler`;
+      toplam += isler.length;
+      for (let i = 0; i < isler.length; i += 20) {
+        giden += (await Promise.all(isler.slice(i, i + 20).map((x: Is) => gonder(x, k)))).filter(Boolean).length;
+      }
+      // Sohbeti açık görünen telefonlar kısa süre bekletilir, sonra yeniden bakılır
+      const [{ n }] = await sql`select count(*)::int as n from kulup.bildirimler where sonra > now()`;
+      if (!n) break;
+      await new Promise((r) => setTimeout(r, 8500));
     }
-    return Response.json({ tamam: true, giden, toplam: isler.length });
+    return Response.json({ tamam: true, giden, toplam });
   } catch (e) {
     console.error(e);
     return Response.json({ tamam: false }, { status: 500 });
