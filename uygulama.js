@@ -220,6 +220,7 @@ function ara(q) {
 
 const sohbetler = new Map();   // film başına son mesajlar ve yarım kalan taslak
 const sohbet = id => { if (!sohbetler.has(id)) sohbetler.set(id, { surum: null, mesajlar: null, taslak: '', spoiler: false, hata: false }); return sohbetler.get(id); };
+const acikSpoiler = new Set();   // bu oturumda dokunup açtıkları
 const okunan = () => +yazar.oku('fk_okunan') || 0;
 
 function sohbetKutusu(id, sinif) {
@@ -238,6 +239,17 @@ function mesajZamani(z) {
   return gun(t) === gun(new Date()) ? saat : `${t.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' })} ${saat}`;
 }
 
+// Spoiler herkeste silik gelir, dokununca açılır. Filme puan vermemiş kişiye metin sunucudan
+// hiç gelmez; onun gördüğü silik yazı uydurmadır.
+function balon(m, film, silinir) {
+  if (m.spoiler && !acikSpoiler.has(m.id)) {
+    const kilitli = m.metin == null, not = kilitli ? 'Spoiler, puan verince açılır' : 'Spoiler, görmek için dokun';
+    return `<p class="balon silik" ${kilitli ? '' : `data-is="spoiler-ac" data-id="${m.id}" data-film="${film}" tabindex="0" role="button"`}>
+      <span class="gizli" aria-hidden="true">${kilitli ? 'Bu filmin sonunda olanlar' : esc(m.metin)}</span><span class="not">${not}</span></p>`;
+  }
+  return `<p class="balon" ${silinir ? `data-is="mesaj-sec" tabindex="0" role="button" aria-label="${esc(m.metin)}. Silme seçeneğini aç"` : ''}>${esc(m.metin)}${m.spoiler ? ' <span class="etiket">Spoiler</span>' : ''}</p>`;
+}
+
 function mesajlariCiz(id, sonaIn) {
   const s = sohbet(id);
   for (const k of document.querySelectorAll(`[data-sohbet="${id}"] .mesajlar`)) {
@@ -249,7 +261,7 @@ function mesajlariCiz(id, sonaIn) {
       const silinir = m.ben || D.ben.yonetici;
       return `<div class="m ${m.ben ? 'ben' : ''} ${devam ? 'devam' : ''}">${m.ben || devam ? '' : kisi(m.ad)}
         ${devam ? '' : `<small>${m.ben ? '' : `<b>${esc(m.ad)}</b> `}${mesajZamani(m.zaman)}</small>`}
-        <p class="balon ${m.metin == null ? 'kapali' : ''}" ${silinir ? `data-is="mesaj-sec" tabindex="0" role="button" aria-label="${esc(m.metin ?? 'Spoiler')}. Silme seçeneğini aç"` : ''}>${m.metin == null ? 'Spoiler, sen puan verince açılır' : esc(m.metin)}${m.spoiler && m.metin != null ? ' <span class="etiket">Spoiler</span>' : ''}</p>
+        ${balon(m, id, silinir)}
         ${silinir ? `<button class="metin sil" data-is="mesaj-sil" data-id="${m.id}" data-film="${id}" data-onay="Silinsin mi?" hidden>Sil</button>` : ''}</div>`;
     }).join('');
     if (sonda) k.scrollTop = k.scrollHeight;
@@ -486,6 +498,7 @@ const ISLER = {
     bildir({ pin_sifirla: 'PIN sıfırlandı. İlk girişte yazacağı PIN yenisi olacak.', uye_cikar: 'Üye çıkarıldı.', davet_yenile: 'Davet kodu yenilendi.' }[i]);
   })),
   spoiler(d) { const s = sohbet(d.dataset.id); s.spoiler = !s.spoiler; d.setAttribute('aria-pressed', s.spoiler); },
+  'spoiler-ac': d => { acikSpoiler.add(+d.dataset.id); mesajlariCiz(d.dataset.film); },
   'mesaj-sec': d => { const b = d.parentElement.querySelector('[data-is=mesaj-sil]'); b.hidden = !b.hidden; if (!b.hidden) b.scrollIntoView({ block: 'nearest' }); },
   'mesaj-sil': d => onayla(d, d.dataset.onay, () => dugmeyle(d, async () => mesajAl(d.dataset.film, await cagir('fk_mesaj_sil', { p_token: token, p_mesaj: +d.dataset.id })))),
   async davet() {
