@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261224153101';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261224155428';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
 const TURLER = { Drama: 'Dram', Comedy: 'Komedi', Action: 'Aksiyon', Adventure: 'Macera', Animation: 'Animasyon', Crime: 'Suç',
@@ -222,7 +222,7 @@ function ara(q) {
 // ---------- Sohbet ----------
 
 const sohbetler = new Map();   // film başına son mesajlar ve yarım kalan taslak
-const sohbet = id => { if (!sohbetler.has(id)) sohbetler.set(id, { surum: null, mesajlar: null, taslak: '', spoiler: false, hata: false }); return sohbetler.get(id); };
+const sohbet = id => { if (!sohbetler.has(id)) sohbetler.set(id, { surum: null, mesajlar: null, taslak: '', spoiler: false, hata: false, yanit: null, menu: 0 }); return sohbetler.get(id); };
 const okunan = () => +yazar.oku('fk_okunan') || 0;
 
 function sohbetKutusu(id, sinif) {
@@ -230,9 +230,21 @@ function sohbetKutusu(id, sinif) {
   return `<section class="sohbet" data-sohbet="${id}">
     <div class="${sinif}"><h2>Sohbet</h2><div class="mesajlar" role="log" aria-label="Sohbet mesajları" tabindex="0"></div></div>
     <form class="${sinif} yazma" data-form="mesaj" data-id="${id}">
+      <div class="yanit-cubugu" ${s.yanit ? '' : 'hidden'}>${yanitCubugu(s, id)}</div>
       <input class="mesaj" data-mesaj="${id}" maxlength="500" autocomplete="off" enterkeyhint="send" placeholder="Mesaj yaz" aria-label="Mesaj" value="${esc(s.taslak)}">
       <button class="yuvarlak gonder" aria-label="Gönder">${ik('gonder')}</button>
       <button type="button" class="spoiler-d" data-is="spoiler" data-id="${id}" aria-pressed="${s.spoiler}">${ik('tamam')}Spoiler içeriyor</button></form></section>`;
+}
+
+const alinti = y => `<b>${esc(y.ad)}</b><span>${y.metin == null ? 'Spoiler' : esc(y.metin)}</span>`;
+const yanitCubugu = (s, id) => s.yanit ? `<div class="alinti-kutu">${alinti(s.yanit)}</div><button class="yanit-iptal" type="button" data-is="yanit-iptal" data-film="${id}" aria-label="Yanıtlamaktan vazgeç">${ik('kapat')}</button>` : '';
+function yanitSec(id, yanit) {
+  sohbet(id).yanit = yanit;
+  for (const f of document.querySelectorAll(`[data-sohbet="${id}"] .yazma`)) {
+    const c = f.querySelector('.yanit-cubugu');
+    c.innerHTML = yanitCubugu(sohbet(id), id); c.hidden = !yanit;
+    if (yanit) f.querySelector('.mesaj').focus();
+  }
 }
 
 function mesajZamani(z) {
@@ -243,11 +255,16 @@ function mesajZamani(z) {
 
 // Spoiler, yazana ve filme puan verenlere açık görünür. Ötekilere metin sunucudan hiç gelmez;
 // gördükleri silik yazı uydurmadır.
-function balon(m, silinir) {
-  const b = m.metin == null
+function balon(m, id, silinir, acik) {
+  const kilitli = m.metin == null;
+  const alt = m.yanit ? `<button class="alinti-kutu" type="button" data-is="mesaja-git" data-id="${m.yanit.id}" aria-label="Yanıtlanan mesaja git">${alinti(m.yanit)}</button>` : '';
+  const b = kilitli
     ? '<p class="balon silik"><span class="gizli" aria-hidden="true">Bu filmin sonunda olanlar</span><span class="not">Spoiler, puan verince açılır</span></p>'
-    : `<p class="balon">${esc(m.metin)}${m.spoiler ? ' <span class="etiket">Spoiler</span>' : ''}</p>`;
-  return `<div class="satir">${b}${silinir ? `<button class="uc-nokta" type="button" data-is="mesaj-sec" aria-label="${m.ben ? 'Mesajın' : esc(m.ad) + ' mesajı'} için seçenekler" aria-expanded="false">${ik('nokta')}</button>` : ''}</div>`;
+    : `<div class="balon">${alt}${esc(m.metin)}${m.spoiler ? ' <span class="etiket">Spoiler</span>' : ''}</div>`;
+  if (kilitli && !silinir) return `<div class="satir">${b}</div>`;   // okuyamadığı mesaja yanıt veremez
+  return `<div class="satir">${b}<button class="uc-nokta" type="button" data-is="mesaj-sec" data-id="${m.id}" data-film="${id}" aria-label="${m.ben ? 'Mesajın' : esc(m.ad) + ' mesajı'} için seçenekler" aria-expanded="${acik}">${ik('nokta')}</button></div>
+    <div class="mesaj-islem" ${acik ? '' : 'hidden'}>${kilitli ? '' : `<button class="metin" data-is="yanitla" data-id="${m.id}" data-film="${id}">Yanıtla</button>`}${
+      silinir ? `<button class="metin sil" data-is="mesaj-sil" data-id="${m.id}" data-film="${id}" data-onay="Silinsin mi?">Sil</button>` : ''}</div>`;
 }
 
 function mesajlariCiz(id, sonaIn) {
@@ -259,10 +276,9 @@ function mesajlariCiz(id, sonaIn) {
     else k.innerHTML = s.mesajlar.map((m, i) => {
       const once = s.mesajlar[i - 1], devam = once && once.ad === m.ad && new Date(m.zaman) - new Date(once.zaman) < 300000;
       const silinir = m.ben || D.ben.yonetici;
-      return `<div class="m ${m.ben ? 'ben' : ''} ${devam ? 'devam' : ''}">${m.ben || devam ? '' : kisi(m.ad)}
+      return `<div data-m="${m.id}" class="m ${m.ben ? 'ben' : ''} ${devam ? 'devam' : ''}">${m.ben || devam ? '' : kisi(m.ad)}
         ${devam ? '' : `<small>${m.ben ? '' : `<b>${esc(m.ad)}</b> `}${mesajZamani(m.zaman)}</small>`}
-        ${balon(m, silinir)}
-        ${silinir ? `<button class="metin sil" data-is="mesaj-sil" data-id="${m.id}" data-film="${id}" data-onay="Silinsin mi?" hidden>Sil</button>` : ''}</div>`;
+        ${balon(m, id, silinir, s.menu === m.id)}</div>`;
     }).join('');
     if (sonda) k.scrollTop = k.scrollHeight;
   }
@@ -573,7 +589,27 @@ const ISLER = {
     bildir({ yonetici_yap: 'Yönetici yapıldı.', yonetici_al: 'Yöneticiliği kaldırıldı.', pin_sifirla: 'PIN sıfırlandı. İlk girişte yazacağı PIN yenisi olacak.', uye_cikar: 'Üye çıkarıldı.', davet_yenile: 'Davet kodu yenilendi.' }[i]);
   })),
   spoiler(d) { const s = sohbet(d.dataset.id); s.spoiler = !s.spoiler; d.setAttribute('aria-pressed', s.spoiler); },
-  'mesaj-sec': d => { const b = d.closest('.m').querySelector('[data-is=mesaj-sil]'); b.hidden = !b.hidden; d.setAttribute('aria-expanded', !b.hidden); if (!b.hidden) b.scrollIntoView({ block: 'nearest' }); },
+  'mesaj-sec'(d) {
+    const s = sohbet(d.dataset.film), kutu = d.closest('.mesajlar'), n = +d.dataset.id;
+    s.menu = s.menu === n ? 0 : n;
+    for (const m of kutu.querySelectorAll('.m')) {
+      const ac = +m.dataset.m === s.menu, i = m.querySelector('.mesaj-islem');
+      if (i) { i.hidden = !ac; m.querySelector('.uc-nokta').setAttribute('aria-expanded', ac); if (ac) i.scrollIntoView({ block: 'nearest' }); }
+    }
+  },
+  yanitla(d) {
+    const s = sohbet(d.dataset.film), m = s.mesajlar.find(x => x.id === +d.dataset.id);
+    if (!m) return;
+    s.menu = 0; mesajlariCiz(d.dataset.film);
+    yanitSec(d.dataset.film, { id: m.id, ad: m.ben ? 'Sen' : m.ad, metin: m.metin });
+  },
+  'yanit-iptal': d => yanitSec(d.dataset.film, null),
+  'mesaja-git'(d) {
+    const h = d.closest('.mesajlar').querySelector(`[data-m="${d.dataset.id}"]`);
+    if (!h) return bildir('Bu mesaj artık listede yok.');
+    h.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    h.classList.remove('vurgu'); void h.offsetWidth; h.classList.add('vurgu');
+  },
   'uye-sec'(d) {
     const i = d.parentElement.querySelector('.islemler'), ac = i.hidden;
     for (const x of pencere.querySelectorAll('.islemler')) { x.hidden = true; x.parentElement.querySelector('.uc-nokta').setAttribute('aria-expanded', 'false'); }
@@ -608,7 +644,8 @@ const FORMLAR = {
   async mesaj(f) {
     const id = f.dataset.id, s = sohbet(id), g = f.querySelector('.mesaj'), metin = g.value.trim();
     if (!metin) return;
-    const y = await cagir('fk_mesaj_yaz', { p_token: token, p_oneri: id, p_metin: metin, p_spoiler: s.spoiler });
+    const y = await cagir('fk_mesaj_yaz', { p_token: token, p_oneri: id, p_metin: metin, p_spoiler: s.spoiler, p_yanit: s.yanit?.id ?? null });
+    yanitSec(id, null);
     // İstek sürerken yazılmaya başlanan yeni mesaj silinmesin
     if (g.value.trim() === metin) { g.value = ''; s.taslak = ''; }
     s.spoiler = false; f.querySelector('.spoiler-d').setAttribute('aria-pressed', 'false');
@@ -654,8 +691,8 @@ document.addEventListener('input', e => {
   if (e.target.dataset.mesaj) sohbet(e.target.dataset.mesaj).taslak = e.target.value;
 });
 // Gönder'e dokununca klavye açık kalsın
-document.addEventListener('pointerdown', e => { if (e.target.closest('.gonder, .spoiler-d')) e.preventDefault(); });
-document.addEventListener('mousedown', e => { if (e.target.closest('.gonder, .spoiler-d')) e.preventDefault(); });
+document.addEventListener('pointerdown', e => { if (e.target.closest('.gonder, .spoiler-d, .yanit-iptal')) e.preventDefault(); });
+document.addEventListener('mousedown', e => { if (e.target.closest('.gonder, .spoiler-d, .yanit-iptal')) e.preventDefault(); });
 document.addEventListener('focusout', () => setTimeout(() => { if (cizimBekliyor && !document.activeElement?.dataset.mesaj) ciz(); }, 400));
 pencere.addEventListener('close', () => { if (D) sohbetleriKur(); });
 document.addEventListener('change', async e => {

@@ -157,7 +157,17 @@ select option { color: #12161d; background: #fff; }
 .uc-nokta { position: relative; display: grid; place-items: center; flex: none; width: 32px; height: 40px; border-radius: 999px; color: var(--soluk); }
 .uc-nokta::after { content: ""; position: absolute; inset: -2px -6px; }
 .uc-nokta[aria-expanded=true] { color: var(--yazi); background: var(--oyuk-2); }
-.m [data-is=mesaj-sil] { padding: 0 14px; }
+.mesaj-islem { display: flex; gap: 22px; padding: 0 14px; }
+.alinti-kutu { display: block; width: 100%; margin: 0 0 6px; padding: 6px 10px; border-radius: 10px; text-align: start; font-size: 14px; line-height: 1.35; background: light-dark(rgb(20 26 36 / .07), rgb(255 236 216 / .12)); color: inherit; }
+.alinti-kutu b, .alinti-kutu span { display: block; }
+.alinti-kutu b { font-weight: 600; }
+.alinti-kutu span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; opacity: .85; }
+.m.ben .alinti-kutu { background: rgb(43 26 2 / .12); }
+.yanit-cubugu { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: center; }
+.yanit-cubugu .alinti-kutu { margin: 0; border-radius: 14px; padding: 8px 14px; }
+.yanit-iptal { display: grid; place-items: center; width: 44px; height: 44px; color: var(--soluk); }
+.m.vurgu .balon { animation: vurgu 1.4s ease-out; }
+@keyframes vurgu { 0%, 45% { box-shadow: 0 0 0 3px var(--odak); } }
 .balon.silik { display: grid; align-items: center; justify-items: center; overflow: hidden; }
 .balon.silik > * { grid-area: 1 / 1; }
 .balon .gizli { justify-self: start; filter: blur(7px); opacity: .5; user-select: none; -webkit-user-select: none; pointer-events: none; }

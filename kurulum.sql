@@ -88,6 +88,7 @@ create table if not exists kulup.mesajlar (
   zaman timestamptz not null default now()
 );
 create index if not exists mesajlar_film on kulup.mesajlar (oneri_id, id);
+alter table kulup.mesajlar add column if not exists yanit_id bigint references kulup.mesajlar on delete set null;
 
 -- Bildirimler
 create table if not exists kulup.anahtarlar (      -- gönderici işlev ilk çalışmada kendi üretir
@@ -490,9 +491,13 @@ begin
   if v_surum = p_surum then return jsonb_build_object('surum', v_surum); end if;
   return jsonb_build_object('surum', v_surum, 'mesajlar', coalesce((
     select jsonb_agg(jsonb_build_object('id', x.id, 'ad', m.ad, 'ben', m.id = u.id, 'spoiler', x.spoiler, 'zaman', x.zaman,
-        'metin', case when not x.spoiler or izledi or m.id = u.id then x.metin end) order by x.id)
+        'metin', case when not x.spoiler or izledi or m.id = u.id then x.metin end,
+        'yanit', case when y.id is not null then jsonb_build_object('id', y.id, 'ad', ym.ad,
+          'metin', case when not y.spoiler or izledi or ym.id = u.id then left(y.metin, 140) end) end) order by x.id)
     from (select * from kulup.mesajlar where oneri_id = p_oneri order by id desc limit 200) x
-    join kulup.uyeler m on m.id = x.uye_id), '[]'));
+    join kulup.uyeler m on m.id = x.uye_id
+    left join kulup.mesajlar y on y.id = x.yanit_id
+    left join kulup.uyeler ym on ym.id = y.uye_id), '[]'));
 end $$;
 
 create or replace function public.fk_mesajlar(p_token text, p_oneri uuid, p_surum text) returns jsonb
@@ -505,7 +510,8 @@ begin
   return kulup.mesaj_json(u, p_oneri, p_surum);
 end $$;
 
-create or replace function public.fk_mesaj_yaz(p_token text, p_oneri uuid, p_metin text, p_spoiler boolean) returns jsonb
+drop function if exists public.fk_mesaj_yaz(text, uuid, text, boolean);   -- yanıtsız eski biçim
+create or replace function public.fk_mesaj_yaz(p_token text, p_oneri uuid, p_metin text, p_spoiler boolean, p_yanit bigint default null) returns jsonb
 language plpgsql security definer set search_path = kulup, public, extensions as $$
 declare
   u kulup.uyeler := kulup.uye_bul(p_token);
@@ -519,7 +525,8 @@ begin
   if not exists (select 1 from kulup.oneriler where id = p_oneri and durum = 'secildi') then
     raise exception 'Sohbet yalnızca kulübün seçtiği filmlerde açılır.';
   end if;
-  insert into kulup.mesajlar (oneri_id, uye_id, metin, spoiler) values (p_oneri, u.id, v_metin, coalesce(p_spoiler, false));
+  insert into kulup.mesajlar (oneri_id, uye_id, metin, spoiler, yanit_id) values (p_oneri, u.id, v_metin, coalesce(p_spoiler, false),
+    (select id from kulup.mesajlar where id = p_yanit and oneri_id = p_oneri));   -- yanıtlanan bu arada silindiyse düz mesaj olur
   perform kulup.bildir('mesaj',
     u.ad || ' (' || (select kulup.film_adi(f.bilgi) from kulup.oneriler o join kulup.filmler f using (imdb_id) where o.id = p_oneri) || ')',
     case when p_spoiler then 'Spoiler içeren bir mesaj yazdı.' else v_metin end,
@@ -636,12 +643,12 @@ revoke all on all functions in schema kulup from public;
 revoke all on function public.fk_katil(text, text, text), public.fk_durum(text), public.fk_cikis(text),
   public.fk_oner(text, jsonb, text), public.fk_geri_cek(text, uuid), public.fk_oy(text, uuid, boolean),
   public.fk_puanla(text, uuid, int, text), public.fk_yonet(text, text, jsonb),
-  public.fk_mesajlar(text, uuid, text), public.fk_mesaj_yaz(text, uuid, text, boolean), public.fk_mesaj_sil(text, bigint),
+  public.fk_mesajlar(text, uuid, text), public.fk_mesaj_yaz(text, uuid, text, boolean, bigint), public.fk_mesaj_sil(text, bigint),
   public.fk_abone(text, text, text, text), public.fk_abone_sil(text, text), public.fk_tercih(text, text, boolean) from public;
 grant execute on function public.fk_katil(text, text, text), public.fk_durum(text), public.fk_cikis(text),
   public.fk_oner(text, jsonb, text), public.fk_geri_cek(text, uuid), public.fk_oy(text, uuid, boolean),
   public.fk_puanla(text, uuid, int, text), public.fk_yonet(text, text, jsonb),
-  public.fk_mesajlar(text, uuid, text), public.fk_mesaj_yaz(text, uuid, text, boolean), public.fk_mesaj_sil(text, bigint),
+  public.fk_mesajlar(text, uuid, text), public.fk_mesaj_yaz(text, uuid, text, boolean, bigint), public.fk_mesaj_sil(text, bigint),
   public.fk_abone(text, text, text, text), public.fk_abone_sil(text, text), public.fk_tercih(text, text, boolean) to anon;
 
 insert into kulup.ayarlar (davet_kodu) values (kulup.rastgele_kod()) on conflict do nothing;
