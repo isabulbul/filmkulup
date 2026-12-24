@@ -305,6 +305,10 @@ dialog .kapat { background: var(--dugme), light-dark(#f4f0ea, #3a2b23); }   /* a
 .r-gok { background: radial-gradient(70% 70% at 20% 20%, #9be7ff, transparent 70%), radial-gradient(70% 70% at 90% 90%, #ff8fb1, transparent 70%), #7b5cff; }
 .r-afis { background: var(--afis, linear-gradient(135deg, #ffb648, #7a2f1d)) center / cover; }
 
+.uyari { display: flex; gap: 12px; align-items: flex-start; margin-top: 20px; padding: 14px 16px; border-radius: 20px; background: light-dark(rgb(255 182 72 / .3), rgb(255 191 94 / .17)); box-shadow: inset 0 0 0 1.5px light-dark(rgb(196 122 16 / .5), rgb(255 191 94 / .5)); font-size: 15px; line-height: 1.4; }
+.uyari .ik { width: 24px; height: 24px; color: light-dark(#8a4f00, #ffbf5e); stroke-width: 2; }
+.uyari b { display: block; font-size: 16px; font-weight: 650; line-height: 24px; }
+.uyari p { margin-top: 2px; }
 .hata { margin-top: 14px; color: var(--tehlike); font-weight: 600; }
 details summary { min-height: 44px; display: flex; align-items: center; justify-content: space-between; font-weight: 600; cursor: pointer; list-style: none; }
 details summary::-webkit-details-marker { display: none; }

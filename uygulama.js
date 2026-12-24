@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261224171323';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261224172418';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
 const TURLER = { Drama: 'Dram', Comedy: 'Komedi', Action: 'Aksiyon', Adventure: 'Macera', Animation: 'Animasyon', Crime: 'Suç',
@@ -440,6 +440,7 @@ function pencereAc(html) {
 }
 const kayitBul = id => [D.haftanin, ...D.adaylar, ...D.izlenenler].find(x => x?.id === id);
 
+const uyari = (baslik, metin) => `<div class="uyari">${ik('bilgi')}<div><b>${baslik}</b><p>${metin}</p></div></div>`;
 const filmBilgisi = (imdb, f) => `<div class="kunyeli">${afis(imdb, filmAdi(f), 'medium')}<div>
     ${f.trAd ? `<p><b>${esc(f.ad)}</b></p>` : ''}<p>${kunye(f)}</p>
     ${f.yonetmen ? `<p><span class="soluk">Yönetmen</span><br>${esc(f.yonetmen)}</p>` : ''}
@@ -491,9 +492,9 @@ async function onerAc(id) {
   const secildi = [D.haftanin, ...D.izlenenler].some(a => a?.imdb === id);
   const dolu = D.adaylar.filter(a => a.benimOnerim).length >= D.kulup.oneriSiniri;
   pencereAc(`<h2 id="pencereBaslik">${esc(m.name)}</h2>${filmBilgisi(id, onerilecek)}
-    ${aday ? `<p class="bilgi">Bu film zaten adaylar arasında, öneren ${esc(aday.oneren)}.</p><button class="d" data-is="detay" data-id="${aday.id}">Adayı gör</button>`
-    : secildi ? '<p class="bilgi">Kulüp bu filmi zaten seçti, yeniden önerilemez.</p>'
-    : dolu ? '<p class="bilgi">Öneri hakkın dolu. Bu filmi önermek için önce adaylardaki bir önerini geri çek.</p>'
+    ${aday ? uyari('Bu film zaten aday', aday.benimOnerim ? 'Sen önerdin.' : `${esc(aday.oneren)} önerdi, oy verebilirsin.`) + `<div class="dugmeler"><button class="d" data-is="detay" data-id="${aday.id}">Adayı gör</button></div>`
+    : secildi ? uyari('Bu film önerilemez', 'Kulüp bu filmi daha önce seçti.')
+    : dolu ? uyari('Öneri hakkın dolu', 'Bu filmi önermek için önce adaylardaki bir önerini geri çek.') + '<div class="dugmeler"><a class="d" href="#adaylar">Adaylara git</a></div>'
     : `<form data-form="oner">
         <label for="trAd">Türkçe adı <small>(isteğe bağlı)</small></label><input id="trAd" maxlength="200" autocomplete="off">
         <label for="neden">Neden bu film? <small>(isteğe bağlı)</small></label><textarea id="neden" maxlength="280"></textarea>
@@ -762,7 +763,7 @@ if ('Notification' in window) {
   navigator.permissions?.query({ name: 'notifications' }).then(p => { p.onchange = izinSonradanVerildi; }).catch(() => {});
   document.addEventListener('visibilitychange', () => { if (!document.hidden) izinSonradanVerildi(); });   // ayarlardan dönünce
 }
-addEventListener('hashchange', () => { if (D) ciz(); else if (!token) girisCiz(); });
+addEventListener('hashchange', () => { if (pencere.open) pencere.close(); if (D) ciz(); else if (!token) girisCiz(); });
 
 // Yeni sürüm yayınlandıysa sayfayı yeniler; yarım kalmış yazı varsa bekler.
 async function surumDenetle() {
