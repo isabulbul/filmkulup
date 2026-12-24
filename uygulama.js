@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261224164925';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261224170729';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
 const TURLER = { Drama: 'Dram', Comedy: 'Komedi', Action: 'Aksiyon', Adventure: 'Macera', Animation: 'Animasyon', Crime: 'Suç',
@@ -88,7 +88,7 @@ async function dugmeyle(dugme, is) {
 const filmAdi = f => f.trAd || f.ad;
 const afis = (imdb, ad, boy = 'small') =>
   `<span class="afis"><span>${esc(ad)}</span><img src="https://images.metahub.space/poster/${boy}/${esc(imdb)}/img" alt="" loading="lazy" decoding="async"></span>`;
-const imdbLink = (imdb, f) => `<a class="imdb" href="https://www.imdb.com/title/${esc(imdb)}/" target="_blank" rel="noopener noreferrer" aria-label="${esc(filmAdi(f))} IMDb sayfası${f.imdbPuan ? `, puanı ${esc(f.imdbPuan.replace('.', ','))}` : ''}">IMDb${f.imdbPuan ? ` <b>${esc(f.imdbPuan.replace('.', ','))}</b>` : ''}${ik('dis')}</a>`;
+const imdbLink = (imdb, f) => `<a class="imdb" href="https://www.imdb.com/title/${esc(imdb)}/" target="_blank" rel="noopener noreferrer" aria-label="${esc(filmAdi(f))} IMDb sayfası${f.imdbPuan ? `, puanı ${esc(f.imdbPuan.replace('.', ','))}` : ''}">IMDb${f.imdbPuan ? ` <b>${esc(f.imdbPuan.replace('.', ','))}</b>` : ''}</a>`;
 const kunye = f => [f.yil, f.sure, f.tur].filter(Boolean).map(esc).join(', ');
 const basHarf = ad => [...ad.trim().split(/\s+/)].slice(0, 2).map(x => [...x][0]).join('').toLocaleUpperCase('tr');
 const ik = ad => `<svg class="ik" aria-hidden="true"><use href="#i-${ad}"/></svg>`;

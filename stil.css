@@ -112,10 +112,12 @@ select option { color: #12161d; background: #fff; }
 .afis img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .afis::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .16); }
 
-.imdb { position: relative; display: inline-flex; align-items: center; gap: 5px; margin-top: 6px; padding: 3px 10px; border-radius: 999px; font-size: 14px; line-height: 1.4; color: var(--yazi); text-decoration: none; background: var(--oyuk-2); box-shadow: inset 0 0 0 1px var(--alan-kenar); white-space: nowrap; }
-.imdb::after { content: ""; position: absolute; inset: -9px -6px; }   /* parmakla rahat dokunulsun */
-.imdb b { font-weight: 650; font-variant-numeric: tabular-nums; }
-.imdb .ik { width: 14px; height: 14px; color: var(--soluk); stroke-width: 2.2; }
+.imdb { position: relative; display: inline-flex; align-items: center; gap: 6px; margin-top: 9px; padding: 6px 14px; border-radius: 999px; font-size: 14px; line-height: 1.4; color: var(--yazi); text-decoration: none; white-space: nowrap;
+  background: linear-gradient(180deg, light-dark(rgb(255 255 255 / .92), rgb(255 240 224 / .3)) 0%, light-dark(rgb(255 255 255 / .5), rgb(255 240 224 / .13)) 48%, light-dark(rgb(255 255 255 / .26), rgb(255 240 224 / .07)) 52%, light-dark(rgb(255 255 255 / .62), rgb(255 240 224 / .17)) 100%);
+  box-shadow: inset 0 0 0 1px var(--kenar-ince), inset 0 1.5px 1px -.5px var(--kenar), inset 0 -5px 7px -5px light-dark(rgb(92 66 42 / .3), rgb(0 0 0 / .5)), 0 0 0 .5px light-dark(rgb(92 66 42 / .2), rgb(0 0 0 / .4)), 0 2px 4px -1px var(--temas), 0 9px 16px -7px light-dark(rgb(70 35 15 / .42), rgb(0 0 0 / .75)); transition: transform .15s; }
+.imdb:active { transform: scale(.95); }
+.imdb::after { content: ""; position: absolute; inset: -7px -6px; }   /* parmakla rahat dokunulsun */
+.imdb b { font-weight: 700; font-variant-numeric: tabular-nums; }
 .film-alt { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; margin-top: 4px; }
 
 /* Haftanın filmi */
