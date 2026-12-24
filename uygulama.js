@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261224143443';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261224152036';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
 const TURLER = { Drama: 'Dram', Comedy: 'Komedi', Action: 'Aksiyon', Adventure: 'Macera', Animation: 'Animasyon', Crime: 'Suç',
@@ -244,8 +244,10 @@ function mesajZamani(z) {
 // Spoiler, yazana ve filme puan verenlere açık görünür. Ötekilere metin sunucudan hiç gelmez;
 // gördükleri silik yazı uydurmadır.
 function balon(m, silinir) {
-  if (m.metin == null) return `<p class="balon silik" ${silinir ? 'data-is="mesaj-sec" tabindex="0" role="button"' : ''}><span class="gizli" aria-hidden="true">Bu filmin sonunda olanlar</span><span class="not">Spoiler, puan verince açılır</span></p>`;
-  return `<p class="balon" ${silinir ? `data-is="mesaj-sec" tabindex="0" role="button" aria-label="${esc(m.metin)}. Silme seçeneğini aç"` : ''}>${esc(m.metin)}${m.spoiler ? ' <span class="etiket">Spoiler</span>' : ''}</p>`;
+  const b = m.metin == null
+    ? '<p class="balon silik"><span class="gizli" aria-hidden="true">Bu filmin sonunda olanlar</span><span class="not">Spoiler, puan verince açılır</span></p>'
+    : `<p class="balon">${esc(m.metin)}${m.spoiler ? ' <span class="etiket">Spoiler</span>' : ''}</p>`;
+  return `<div class="satir">${b}${silinir ? `<button class="uc-nokta" type="button" data-is="mesaj-sec" aria-label="${m.ben ? 'Mesajın' : esc(m.ad) + ' mesajı'} için seçenekler" aria-expanded="false">${ik('nokta')}</button>` : ''}</div>`;
 }
 
 function mesajlariCiz(id, sonaIn) {
@@ -566,7 +568,7 @@ const ISLER = {
     bildir({ pin_sifirla: 'PIN sıfırlandı. İlk girişte yazacağı PIN yenisi olacak.', uye_cikar: 'Üye çıkarıldı.', davet_yenile: 'Davet kodu yenilendi.' }[i]);
   })),
   spoiler(d) { const s = sohbet(d.dataset.id); s.spoiler = !s.spoiler; d.setAttribute('aria-pressed', s.spoiler); },
-  'mesaj-sec': d => { const b = d.parentElement.querySelector('[data-is=mesaj-sil]'); b.hidden = !b.hidden; if (!b.hidden) b.scrollIntoView({ block: 'nearest' }); },
+  'mesaj-sec': d => { const b = d.closest('.m').querySelector('[data-is=mesaj-sil]'); b.hidden = !b.hidden; d.setAttribute('aria-expanded', !b.hidden); if (!b.hidden) b.scrollIntoView({ block: 'nearest' }); },
   'mesaj-sil': d => onayla(d, d.dataset.onay, () => dugmeyle(d, async () => mesajAl(d.dataset.film, await cagir('fk_mesaj_sil', { p_token: token, p_mesaj: +d.dataset.id })))),
   'bildirim-ac': d => dugmeyle(d, async () => { await bildirimAc(); ciz(); if (pencere.open) profilAc(); bildir('Bildirimler açıldı.'); }),
   'bildirim-kapat': d => dugmeyle(d, async () => { await bildirimKapat(); yazar.yaz('fk_bildirim_sonra', '1'); ciz(); profilAc(); bildir('Bu telefona bildirim gelmeyecek.'); }),
@@ -644,7 +646,6 @@ document.addEventListener('input', e => {
 // Gönder'e dokununca klavye açık kalsın
 document.addEventListener('pointerdown', e => { if (e.target.closest('.gonder, .spoiler-d')) e.preventDefault(); });
 document.addEventListener('mousedown', e => { if (e.target.closest('.gonder, .spoiler-d')) e.preventDefault(); });
-document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.balon[data-is]')) { e.preventDefault(); e.target.click(); } });
 document.addEventListener('focusout', () => setTimeout(() => { if (cizimBekliyor && !document.activeElement?.dataset.mesaj) ciz(); }, 400));
 pencere.addEventListener('close', () => { if (D) sohbetleriKur(); });
 document.addEventListener('change', async e => {
