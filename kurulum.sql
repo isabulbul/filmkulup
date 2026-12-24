@@ -571,7 +571,8 @@ begin
       kapanis_gunu = coalesce((p_veri ->> 'gun')::int, kapanis_gunu),
       kapanis_saati = coalesce((p_veri ->> 'saat')::int, kapanis_saati),
       oneri_siniri = coalesce((p_veri ->> 'oneriSiniri')::int, oneri_siniri),
-      oy_siniri = coalesce((p_veri ->> 'oySiniri')::int, oy_siniri);
+      oy_siniri = coalesce((p_veri ->> 'oySiniri')::int, oy_siniri)
+    where id = 1;   -- Supabase, WHERE'siz güncellemeyi API'den gelen isteklerde reddeder
     if p_veri ? 'gun' or p_veri ? 'saat' then
       update kulup.turlar set kapanis = kulup.sonraki_kapanis(now()), hatirlatildi = false where id = t.id;
     end if;
@@ -581,7 +582,7 @@ begin
       raise exception 'Henüz hiç oy yok, oylama kapatılamaz.';
     end if;
   elsif p_islem = 'davet_yenile' then
-    update kulup.ayarlar set davet_kodu = kulup.rastgele_kod();
+    update kulup.ayarlar set davet_kodu = kulup.rastgele_kod() where id = 1;
   elsif p_islem in ('pin_sifirla', 'uye_cikar', 'yonetici_yap', 'yonetici_al') then
     hedef := (p_veri ->> 'uye')::uuid;
     if hedef = u.id then raise exception 'Bunu kendin için yapamazsın.'; end if;

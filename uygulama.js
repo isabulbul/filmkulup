@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261224172913';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261224182932';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
 const TURLER = { Drama: 'Dram', Comedy: 'Komedi', Action: 'Aksiyon', Adventure: 'Macera', Animation: 'Animasyon', Crime: 'Suç',
@@ -71,9 +71,12 @@ function oturumuKapat() {
 let bildirimSuresi;
 function bildir(t) {
   const b = $('#bildirim');
-  // Açık <dialog> sayfanın üstünde kalır; ileti görünsün diye içine taşınır.
+  // Açık <dialog> sayfanın üstünde kalır; ileti içine taşınır. Popover olması, pencere kaydırılmışken de ekranın altında durmasını sağlar.
+  b.classList.remove('acik');
   (pencere.open ? pencere : document.body).append(b);
-  b.textContent = t; b.classList.add('acik');
+  b.textContent = t;
+  if (b.showPopover) { b.popover = 'manual'; if (b.matches(':popover-open')) b.hidePopover(); b.showPopover(); b.offsetWidth; }
+  b.classList.add('acik');
   clearTimeout(bildirimSuresi);
   bildirimSuresi = setTimeout(() => b.classList.remove('acik'), 3800);
 }
@@ -721,7 +724,7 @@ const FORMLAR = {
     const gun = +$('#aGun').value, saat = +$('#aSaat').value;
     if (gun !== D.kulup.gun || saat !== D.kulup.saat) Object.assign(v, { gun, saat });
     await islem('fk_yonet', { p_islem: 'ayar', p_veri: v });
-    profilAc(); bildir('Ayarlar kaydedildi.');
+    const yer = pencere.scrollTop; profilAc(); pencere.scrollTop = yer; bildir('Ayarlar kaydedildi.');
   }
 };
 
