@@ -50,13 +50,16 @@ function durumAl(yeni) {
 
 const islem = async (ad, veri) => { durumAl(await cagir(ad, { p_token: token, ...veri })); ciz(); };
 
+let cizimBekliyor = false;
 async function yenile() {
   if (!token) return;
-  if (durumAl(await cagir('fk_durum', { p_token: token }))) ciz();
+  if (!durumAl(await cagir('fk_durum', { p_token: token }))) return;
+  if (document.activeElement?.dataset.mesaj) cizimBekliyor = true;   // mesaj yazılırken klavye kapanmasın
+  else ciz();
 }
 
 function oturumuKapat() {
-  token = null; D = null; yazar.yaz('fk_token', null);
+  token = null; D = null; sohbetler.clear(); yazar.yaz('fk_token', null);
   if (pencere.open) pencere.close();
   girisCiz();
 }
@@ -141,6 +144,7 @@ function haftaCiz() {
       <div class="dugmeler"><button class="d ${h.benim ? 'ikinci' : ''}" data-is="puan" data-id="${h.id}">${h.benim ? `Puanın ${h.benim.puan}, değiştir` : `${ik('tamam')}İzledim, puan ver`}</button></div>
       ${h.benim ? '' : '<p class="alt-not">Puanlar ve yorumlar, sen puan verince açılır.</p>'}
     </section>
+    ${sohbetKutusu(h.id, 'kart')}
     ${h.puanlar ? `<section class="kart">${puanListesi(h)}</section>` : ''}${siradaki}</div>`;
 }
 
@@ -212,6 +216,76 @@ function ara(q) {
   }, 350);
 }
 
+// ---------- Sohbet ----------
+
+const sohbetler = new Map();   // film başına son mesajlar ve yarım kalan taslak
+const sohbet = id => { if (!sohbetler.has(id)) sohbetler.set(id, { surum: null, mesajlar: null, taslak: '', spoiler: false, hata: false }); return sohbetler.get(id); };
+const okunan = () => +yazar.oku('fk_okunan') || 0;
+
+function sohbetKutusu(id, sinif) {
+  const s = sohbet(id);
+  return `<section class="sohbet ${sinif}" data-sohbet="${id}"><h2>Sohbet</h2>
+    <div class="mesajlar" role="log" aria-label="Sohbet mesajları" tabindex="0"></div>
+    <form data-form="mesaj" data-id="${id}">
+      <input class="mesaj" data-mesaj="${id}" maxlength="500" autocomplete="off" enterkeyhint="send" placeholder="Mesaj yaz" aria-label="Mesaj" value="${esc(s.taslak)}">
+      <button class="yuvarlak gonder" aria-label="Gönder">${ik('gonder')}</button>
+      <button type="button" class="spoiler-d" data-is="spoiler" data-id="${id}" aria-pressed="${s.spoiler}">${ik('tamam')}Spoiler içeriyor</button></form></section>`;
+}
+
+function mesajZamani(z) {
+  const t = new Date(z), gun = d => d.toLocaleDateString('sv');
+  const saat = t.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }).replace(':', '.');
+  return gun(t) === gun(new Date()) ? saat : `${t.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' })} ${saat}`;
+}
+
+function mesajlariCiz(id, sonaIn) {
+  const s = sohbet(id);
+  for (const k of document.querySelectorAll(`[data-sohbet="${id}"] .mesajlar`)) {
+    const sonda = sonaIn || !k.childElementCount || k.scrollHeight - k.scrollTop - k.clientHeight < 60;
+    if (!s.mesajlar) k.innerHTML = `<p class="soluk">${s.hata ? 'Sohbet yüklenemedi, yeniden deneniyor.' : 'Yükleniyor'}</p>`;
+    else if (!s.mesajlar.length) k.innerHTML = '<p class="soluk">İlk mesajı sen yaz. Filmi izlemeyenler için spoiler olan mesajını işaretle.</p>';
+    else k.innerHTML = s.mesajlar.map((m, i) => {
+      const once = s.mesajlar[i - 1], devam = once && once.ad === m.ad && new Date(m.zaman) - new Date(once.zaman) < 300000;
+      const silinir = m.ben || D.ben.yonetici;
+      return `<div class="m ${m.ben ? 'ben' : ''} ${devam ? 'devam' : ''}">${m.ben || devam ? '' : kisi(m.ad)}
+        ${devam ? '' : `<small>${m.ben ? '' : `<b>${esc(m.ad)}</b> `}${mesajZamani(m.zaman)}</small>`}
+        <p class="balon ${m.metin == null ? 'kapali' : ''}" ${silinir ? `data-is="mesaj-sec" tabindex="0" role="button" aria-label="${esc(m.metin ?? 'Spoiler')}. Silme seçeneğini aç"` : ''}>${m.metin == null ? 'Spoiler, sen puan verince açılır' : esc(m.metin)}${m.spoiler && m.metin != null ? ' <span class="etiket">Spoiler</span>' : ''}</p>
+        ${silinir ? `<button class="metin sil" data-is="mesaj-sil" data-id="${m.id}" data-film="${id}" data-onay="Silinsin mi?" hidden>Sil</button>` : ''}</div>`;
+    }).join('');
+    if (sonda) k.scrollTop = k.scrollHeight;
+  }
+}
+
+function mesajAl(id, y, sonaIn) {
+  const s = sohbet(id), ilk = !s.mesajlar;
+  s.hata = false;
+  if (y.mesajlar) { s.surum = y.surum; s.mesajlar = y.mesajlar; }
+  if (y.mesajlar || ilk) mesajlariCiz(id, sonaIn || ilk);
+  // Yalnızca haftanın filmi okunmamış işareti üretir
+  const son = s.mesajlar?.at(-1)?.id || 0;
+  if (D?.haftanin?.id === id && son > okunan()) yazar.yaz('fk_okunan', son);
+  okunmamisCiz();
+}
+
+async function sohbetYenile() {
+  const k = (pencere.open ? pencere : icerik).querySelector('[data-sohbet]');
+  if (!k || !token || document.hidden) return;
+  const id = k.dataset.sohbet, s = sohbet(id);
+  try { const y = await cagir('fk_mesajlar', { p_token: token, p_oneri: id, p_surum: s.surum }); if (D) mesajAl(id, y); }
+  catch { if (!s.mesajlar && D) { s.hata = true; mesajlariCiz(id); } }
+}
+
+function sohbetleriKur() {
+  const k = (pencere.open ? pencere : icerik).querySelector('[data-sohbet]');
+  if (!k) return;
+  mesajlariCiz(k.dataset.sohbet, true);
+  sohbetYenile();
+}
+
+function okunmamisCiz() {
+  $('#alt a').classList.toggle('yeni', !!D?.haftanin && D.haftanin.sonMesaj > okunan() && sayfa() !== 'hafta');
+}
+
 // ---------- Pencereler ----------
 
 function pencereAc(html) {
@@ -219,6 +293,7 @@ function pencereAc(html) {
   pencere.innerHTML = `<button class="kapat yuvarlak" type="button" data-is="kapat" aria-label="Kapat">${ik('kapat')}</button><div class="pencere">${html}</div>`;
   if (!pencere.open) pencere.showModal();
   pencere.scrollTop = 0;
+  sohbetleriKur();
 }
 const kayitBul = id => [D.haftanin, ...D.adaylar, ...D.izlenenler].find(x => x?.id === id);
 
@@ -238,7 +313,7 @@ function detayAc(id) {
       ? `<button class="d" data-is="oy" data-id="${k.id}">${k.oyum ? 'Oyumu geri al' : 'Oy ver'}</button>
          ${k.benimOnerim || D.ben.yonetici ? `<button class="d ikinci" data-is="geri-cek" data-id="${k.id}">${k.benimOnerim ? 'Önerimi geri çek' : 'Adaylıktan çıkar'}</button>` : ''}`
       : `<button class="d" data-is="puan" data-id="${k.id}">${k.benim ? `Puanın ${k.benim.puan}, değiştir` : 'İzledim, puan ver'}</button>`}</div>
-    ${!aday ? (k.puanlar ? `<div style="margin-top:28px">${puanListesi(k)}</div>` : '<p class="bilgi">Puanlar ve yorumlar, sen puan verince açılır.</p>') : ''}`);
+    ${!aday ? (k.puanlar ? `<div style="margin-top:28px">${puanListesi(k)}</div>` : '<p class="bilgi">Puanlar ve yorumlar, sen puan verince açılır.</p>') + (k === D.haftanin ? '' : sohbetKutusu(k.id, 'pencerede')) : ''}`);
 }
 
 function puanAc(id) {
@@ -363,6 +438,7 @@ let sonSayfa = '';
 
 function ciz() {
   if (!D) return;
+  cizimBekliyor = false;
   const s = sayfa();
   $('#alt').hidden = false; document.title = D.kulup.ad; gorunumUygula();
   for (const a of document.querySelectorAll('#alt a')) a.hash === '#' + s ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
@@ -373,6 +449,8 @@ function ciz() {
   icerik.innerHTML = SAYFALAR[s]();
   if (s !== sonSayfa) { scrollTo(0, 0); sonSayfa = s; }
   else if (anahtar) icerik.querySelector(anahtar)?.focus({ preventScroll: true });
+  if (!pencere.open) sohbetleriKur();
+  okunmamisCiz();
 }
 
 const ISLER = {
@@ -407,6 +485,9 @@ const ISLER = {
     profilAc();
     bildir({ pin_sifirla: 'PIN sıfırlandı. İlk girişte yazacağı PIN yenisi olacak.', uye_cikar: 'Üye çıkarıldı.', davet_yenile: 'Davet kodu yenilendi.' }[i]);
   })),
+  spoiler(d) { const s = sohbet(d.dataset.id); s.spoiler = !s.spoiler; d.setAttribute('aria-pressed', s.spoiler); },
+  'mesaj-sec': d => { const b = d.parentElement.querySelector('[data-is=mesaj-sil]'); b.hidden = !b.hidden; if (!b.hidden) b.scrollIntoView({ block: 'nearest' }); },
+  'mesaj-sil': d => onayla(d, d.dataset.onay, () => dugmeyle(d, async () => mesajAl(d.dataset.film, await cagir('fk_mesaj_sil', { p_token: token, p_mesaj: +d.dataset.id })))),
   async davet() {
     const url = davetLinki(), text = `${D.kulup.ad} seni bekliyor. Film öner, oyla, puanla:`;
     if (navigator.share) { try { await navigator.share({ title: D.kulup.ad, text, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
@@ -427,6 +508,15 @@ function onayla(d, soru, is) {
 }
 
 const FORMLAR = {
+  async mesaj(f) {
+    const id = f.dataset.id, s = sohbet(id), g = f.querySelector('.mesaj'), metin = g.value.trim();
+    if (!metin) return;
+    const y = await cagir('fk_mesaj_yaz', { p_token: token, p_oneri: id, p_metin: metin, p_spoiler: s.spoiler });
+    // İstek sürerken yazılmaya başlanan yeni mesaj silinmesin
+    if (g.value.trim() === metin) { g.value = ''; s.taslak = ''; }
+    s.spoiler = false; f.querySelector('.spoiler-d').setAttribute('aria-pressed', 'false');
+    mesajAl(id, y, true);
+  },
   async giris() {
     const kod = $('#gKod').value.trim(), y = await cagir('fk_katil', { p_davet: kod, p_ad: $('#gAd').value, p_pin: $('#gPin').value });
     if (y.hata) return girisCiz(y.hata);
@@ -460,9 +550,18 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('submit', e => {
   e.preventDefault();
-  const f = e.target; dugmeyle(f.querySelector('.d:not([type=button])'), () => FORMLAR[f.dataset.form](f));
+  const f = e.target; dugmeyle(f.querySelector('.d:not([type=button]), .gonder'), () => FORMLAR[f.dataset.form](f));
 });
-document.addEventListener('input', e => { if (e.target.id === 'ara') ara(e.target.value); });
+document.addEventListener('input', e => {
+  if (e.target.id === 'ara') ara(e.target.value);
+  if (e.target.dataset.mesaj) sohbet(e.target.dataset.mesaj).taslak = e.target.value;
+});
+// Gönder'e dokununca klavye açık kalsın
+document.addEventListener('pointerdown', e => { if (e.target.closest('.gonder, .spoiler-d')) e.preventDefault(); });
+document.addEventListener('mousedown', e => { if (e.target.closest('.gonder, .spoiler-d')) e.preventDefault(); });
+document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.balon[data-is]')) { e.preventDefault(); e.target.click(); } });
+document.addEventListener('focusout', () => setTimeout(() => { if (cizimBekliyor && !document.activeElement?.dataset.mesaj) ciz(); }, 400));
+pencere.addEventListener('close', () => { if (D) sohbetleriKur(); });
 document.addEventListener('error', e => { if (e.target.tagName === 'IMG') e.target.remove(); }, true);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', gorunumUygula);
 addEventListener('hashchange', () => { if (D) ciz(); else if (!token) girisCiz(); });
@@ -470,6 +569,7 @@ addEventListener('hashchange', () => { if (D) ciz(); else if (!token) girisCiz()
 const sessizYenile = () => { if (!document.hidden) yenile().catch(() => {}); };
 document.addEventListener('visibilitychange', sessizYenile);
 setInterval(sessizYenile, 60000);
+setInterval(sohbetYenile, 6000);
 setInterval(gorunumUygula, 600000);  // Günün saati zemini gökyüzünü izler
 setInterval(() => { if (D) for (const k of document.querySelectorAll('[data-kalan]')) k.textContent = kalanYazi(); }, 20000);
 

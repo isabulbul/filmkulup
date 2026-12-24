@@ -79,6 +79,17 @@ create table if not exists kulup.puanlar (
   primary key (oneri_id, uye_id)
 );
 
+create table if not exists kulup.mesajlar (
+  id bigserial primary key,
+  oneri_id uuid not null references kulup.oneriler on delete cascade,
+  uye_id uuid not null references kulup.uyeler on delete cascade,
+  metin text not null check (length(metin) between 1 and 500),
+  spoiler boolean not null default false,
+  zaman timestamptz not null default now()
+);
+create index if not exists mesajlar_film on kulup.mesajlar (oneri_id, id);
+
+alter table kulup.mesajlar enable row level security;
 alter table kulup.ayarlar enable row level security;
 alter table kulup.uyeler enable row level security;
 alter table kulup.oturumlar enable row level security;
@@ -180,6 +191,7 @@ create or replace function kulup.film_json(p_oneri uuid, p_uye uuid, p_guncel bo
 language sql stable set search_path = kulup, public as $$
   select jsonb_build_object(
     'id', o.id, 'imdb', o.imdb_id, 'film', f.bilgi, 'oneren', m.ad, 'aciklama', o.aciklama, 'secilme', o.secilme,
+    'sonMesaj', coalesce((select max(s.id) from kulup.mesajlar s where s.oneri_id = o.id), 0),
     'izleyen', coalesce((select jsonb_agg(u.ad order by p.verilme) from kulup.puanlar p join kulup.uyeler u on u.id = p.uye_id where p.oneri_id = o.id), '[]'),
     'benim', (select jsonb_build_object('puan', p.puan, 'yorum', p.yorum) from kulup.puanlar p where p.oneri_id = o.id and p.uye_id = p_uye),
     'puanlar', case when b.var then
@@ -359,6 +371,61 @@ begin
   return kulup.durum_json(u);
 end $$;
 
+-- Son 200 mesaj. Sürüm değişmediyse yalnızca sürüm döner; sık yoklama az veri harcar.
+-- Spoiler işaretli mesajın metni, kişi filme puan verene kadar sunucudan hiç gönderilmez.
+create or replace function kulup.mesaj_json(u kulup.uyeler, p_oneri uuid, p_surum text) returns jsonb
+language plpgsql stable set search_path = kulup, public as $$
+declare
+  izledi boolean := exists (select 1 from kulup.puanlar where oneri_id = p_oneri and uye_id = u.id);
+  v_surum text;
+begin
+  if not exists (select 1 from kulup.oneriler where id = p_oneri and durum = 'secildi') then
+    raise exception 'Sohbet yalnızca kulübün seçtiği filmlerde açılır.';
+  end if;
+  select count(*) || '-' || coalesce(max(id), 0) || '-' || izledi into v_surum from kulup.mesajlar where oneri_id = p_oneri;
+  if v_surum = p_surum then return jsonb_build_object('surum', v_surum); end if;
+  return jsonb_build_object('surum', v_surum, 'mesajlar', coalesce((
+    select jsonb_agg(jsonb_build_object('id', x.id, 'ad', m.ad, 'ben', m.id = u.id, 'spoiler', x.spoiler, 'zaman', x.zaman,
+        'metin', case when not x.spoiler or izledi or m.id = u.id then x.metin end) order by x.id)
+    from (select * from kulup.mesajlar where oneri_id = p_oneri order by id desc limit 200) x
+    join kulup.uyeler m on m.id = x.uye_id), '[]'));
+end $$;
+
+create or replace function public.fk_mesajlar(p_token text, p_oneri uuid, p_surum text) returns jsonb
+language plpgsql security definer set search_path = kulup, public, extensions as $$
+begin
+  return kulup.mesaj_json(kulup.uye_bul(p_token), p_oneri, p_surum);
+end $$;
+
+create or replace function public.fk_mesaj_yaz(p_token text, p_oneri uuid, p_metin text, p_spoiler boolean) returns jsonb
+language plpgsql security definer set search_path = kulup, public, extensions as $$
+declare
+  u kulup.uyeler := kulup.uye_bul(p_token);
+  v_metin text := btrim(coalesce(p_metin, ''));
+begin
+  if v_metin = '' then raise exception 'Boş mesaj gönderilemez.'; end if;
+  if length(v_metin) > 500 then raise exception 'Mesaj en fazla 500 karakter olabilir.'; end if;
+  if (select count(*) from kulup.mesajlar where uye_id = u.id and zaman > now() - interval '30 seconds') >= 10 then
+    raise exception 'Çok hızlı yazıyorsun, birkaç saniye bekle.';
+  end if;
+  if not exists (select 1 from kulup.oneriler where id = p_oneri and durum = 'secildi') then
+    raise exception 'Sohbet yalnızca kulübün seçtiği filmlerde açılır.';
+  end if;
+  insert into kulup.mesajlar (oneri_id, uye_id, metin, spoiler) values (p_oneri, u.id, v_metin, coalesce(p_spoiler, false));
+  return kulup.mesaj_json(u, p_oneri, null);
+end $$;
+
+create or replace function public.fk_mesaj_sil(p_token text, p_mesaj bigint) returns jsonb
+language plpgsql security definer set search_path = kulup, public, extensions as $$
+declare
+  u kulup.uyeler := kulup.uye_bul(p_token);
+  v_oneri uuid;
+begin
+  delete from kulup.mesajlar where id = p_mesaj and (uye_id = u.id or u.yonetici) returning oneri_id into v_oneri;
+  if v_oneri is null then raise exception 'Bu mesajı silemezsin.'; end if;
+  return kulup.mesaj_json(u, v_oneri, null);
+end $$;
+
 create or replace function public.fk_yonet(p_token text, p_islem text, p_veri jsonb) returns jsonb
 language plpgsql security definer set search_path = kulup, public, extensions as $$
 declare
@@ -410,10 +477,12 @@ revoke all on all tables in schema kulup from public;
 revoke all on all functions in schema kulup from public;
 revoke all on function public.fk_katil(text, text, text), public.fk_durum(text), public.fk_cikis(text),
   public.fk_oner(text, jsonb, text), public.fk_geri_cek(text, uuid), public.fk_oy(text, uuid, boolean),
-  public.fk_puanla(text, uuid, int, text), public.fk_yonet(text, text, jsonb) from public;
+  public.fk_puanla(text, uuid, int, text), public.fk_yonet(text, text, jsonb),
+  public.fk_mesajlar(text, uuid, text), public.fk_mesaj_yaz(text, uuid, text, boolean), public.fk_mesaj_sil(text, bigint) from public;
 grant execute on function public.fk_katil(text, text, text), public.fk_durum(text), public.fk_cikis(text),
   public.fk_oner(text, jsonb, text), public.fk_geri_cek(text, uuid), public.fk_oy(text, uuid, boolean),
-  public.fk_puanla(text, uuid, int, text), public.fk_yonet(text, text, jsonb) to anon;
+  public.fk_puanla(text, uuid, int, text), public.fk_yonet(text, text, jsonb),
+  public.fk_mesajlar(text, uuid, text), public.fk_mesaj_yaz(text, uuid, text, boolean), public.fk_mesaj_sil(text, bigint) to anon;
 
 insert into kulup.ayarlar (davet_kodu) values (kulup.rastgele_kod()) on conflict do nothing;
 
