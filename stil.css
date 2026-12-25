@@ -76,6 +76,12 @@ body::before { background: radial-gradient(90% 70% at 30% 0%, light-dark(#f6f3ee
 .imdb { white-space: nowrap; }
 .imdb::after, .metin::after { content: ""; position: absolute; inset: -5px -4px; }   /* parmakla rahat dokunulsun */
 .metin { font-weight: 600; }
+/* Film bilgisinin yanındaki küçük düğmeler: görünüşü ufak, dokunma alanı geniş */
+.imdb, .film-alt .metin { min-height: 26px; padding: 2px 10px; gap: 4px; font-size: 12.5px; }
+.imdb::after { inset: -9px -4px; }
+.film-alt .imdb::after { inset: -9px -4px -4px; }
+.film-alt .metin::after { inset: -4px -4px -9px; }
+.film-alt .metin .ik { width: 14px; height: 14px; }
 .metin .ik { width: 17px; height: 17px; }
 .metin.sil { color: var(--tehlike); }
 .d {
@@ -125,7 +131,7 @@ select option { color: #12161d; background: #fff; }
 .afis::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .16); }
 
 .imdb b { font-weight: 700; font-variant-numeric: tabular-nums; }
-.film-alt { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }
+.film-alt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 
 /* Haftanın filmi */
 .film-ust { display: grid; grid-template-columns: minmax(0, 43%) minmax(0, 1fr); gap: 18px; align-items: center; }
@@ -230,7 +236,7 @@ select option { color: #12161d; background: #fff; }
 .liste > li { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 14px 0; border-top: 1px solid var(--cizgi); }
 .liste > li:first-child { border-top: 0; }
 .liste .ac { display: block; text-align: start; }
-.liste .imdb { margin-top: 9px; }
+.liste .imdb { margin-top: 7px; }
 .liste p { font-size: 14px; line-height: 1.4; margin-top: 3px; }
 .liste .not { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .oy {
