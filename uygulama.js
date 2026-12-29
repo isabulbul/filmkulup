@@ -1,7 +1,8 @@
 'use strict';
 {
-const SURUM = '20261225065338';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261229080136';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
+const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
 const TURLER = { Drama: 'Dram', Comedy: 'Komedi', Action: 'Aksiyon', Adventure: 'Macera', Animation: 'Animasyon', Crime: 'Suç',
   Documentary: 'Belgesel', Family: 'Aile', Fantasy: 'Fantastik', History: 'Tarih', Horror: 'Korku', Music: 'Müzik', Musical: 'Müzikal',
@@ -16,7 +17,17 @@ const yazar = {
   yaz(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* gizli sekme */ } }
 };
 
-let token = yazar.oku('fk_token');
+// Bu telefonda girilmiş kulüpler: [{ id, tip, ad, davet, token }]. Her kulüpte ayrı üyelik vardır.
+let kulupler; try { kulupler = JSON.parse(yazar.oku('fk_kulupler')); } catch { /* bozuk kayıt yok sayılır */ }
+if (!Array.isArray(kulupler)) kulupler = yazar.oku('fk_token') ? [{ id: 1, tip: 'film', ad: 'Film Kulübü', token: yazar.oku('fk_token') }] : [];
+let aktif = +new URLSearchParams(location.search).get('k') || +yazar.oku('fk_aktif');   // ?k= bildirimden gelir
+if (!kulupler.some(k => k.id === aktif)) aktif = kulupler[0]?.id || 1;
+let token = kulupler.find(k => k.id === aktif)?.token || null;
+const onbellek = new Map();   // öteki kulüplerin son durumu
+const ozel = (k, id = aktif) => id > 1 ? `${k}_${id}` : k;   // kulübe özel kayıt adı
+function kulupleriYaz() {
+  yazar.yaz('fk_kulupler', kulupler.length ? JSON.stringify(kulupler) : null); yazar.yaz('fk_aktif', aktif); yazar.yaz('fk_token', token);
+}
 let D = null;            // sunucudan gelen son durum
 let saatFarki = 0;       // telefon saati yanlış olsa da geri sayım doğru kalsın
 let arama = { q: '', sonuc: null, hata: '' };
@@ -37,7 +48,7 @@ async function cagir(ad, veri) {
   let j = null;
   try { j = g ? JSON.parse(g) : null; } catch { /* aşağıda ele alınıyor */ }
   if (y.ok) return j;
-  if (j?.message === 'OTURUM_YOK') { oturumuKapat(); throw new Error('Oturumun kapanmış, yeniden giriş yap.'); }
+  if (j?.message === 'OTURUM_YOK') { oturumuKapat(veri.p_token); throw new Error('Oturumun kapanmış, yeniden giriş yap.'); }
   // P0001: veritabanındaki kuralların kendi Türkçe iletileri
   throw new Error(j?.code === 'P0001' ? j.message : 'Sunucu yanıt vermedi. Biraz sonra yeniden dene.');
 }
@@ -46,15 +57,19 @@ function durumAl(yeni) {
   saatFarki = new Date(yeni.simdi) - Date.now();
   const once = D && JSON.stringify({ ...D, simdi: 0 });
   D = yeni;
+  const k = kulupler.find(x => x.id === aktif), { ad, davet, tip } = D.kulup;
+  if (k && (k.ad !== ad || k.davet !== davet || k.tip !== tip)) { Object.assign(k, { ad, davet, tip }); kulupleriYaz(); }
   return once !== JSON.stringify({ ...D, simdi: 0 });
 }
 
-const islem = async (ad, veri) => { durumAl(await cagir(ad, { p_token: token, ...veri })); ciz(); };
+const islem = async (ad, veri) => { const t = token, y = await cagir(ad, { p_token: t, ...veri }); if (t === token) { durumAl(y); ciz(); } };
 
 let cizimBekliyor = false;
 async function yenile() {
   if (!token) return;
-  const degisti = durumAl(await cagir('fk_durum', { p_token: token }));
+  const t = token, y = await cagir('fk_durum', { p_token: t });
+  if (t !== token) return;   // bu arada öteki kulübe geçildi
+  const degisti = durumAl(y);
   bildirimEsle();
   if (!degisti) return;
   okunmamisCiz();   // mesaj yazılırken sayfa yeniden çizilmese de işaretler güncellensin
@@ -62,9 +77,35 @@ async function yenile() {
   else ciz();
 }
 
-function oturumuKapat() {
-  token = null; D = null; sohbetler.clear(); abonelik = null; eslendi = kayitOkundu = false; yazar.yaz('fk_token', null);
+// Öteki kulüpte yenilik varsa geçiş düğmesinde görünsün
+async function digerleriYenile() {
+  for (const k of kulupler.filter(x => x.id !== aktif)) {
+    try { onbellek.set(k.id, await cagir('fk_durum', { p_token: k.token })); } catch { /* sonra yeniden bakılır */ }
+  }
+  gecisIsaretle();
+}
+
+function kulupSec(id) {
+  const k = kulupler.find(x => x.id === id);
+  if (!k || id === aktif && D) return;
+  if (D) onbellek.set(aktif, D);
+  aktif = id; token = k.token; D = onbellek.get(id) || null;
+  arama = { q: '', sonuc: null, hata: '' }; siralama = 'yeni'; sonSayfa = '';
+  kulupleriYaz();
   if (pencere.open) pencere.close();
+  history.replaceState(null, '', location.pathname + '#hafta');
+  if (D) ciz(); else icerik.innerHTML = '<p class="bekle">Yükleniyor</p>';
+  baslaKulup();
+}
+
+// Geçersiz kalan oturum hangi kulübünse yalnızca o kapanır
+function oturumuKapat(t = token) {
+  kulupler = kulupler.filter(k => k.token !== t);
+  if (t !== token) { kulupleriYaz(); if (D) ciz(); return; }
+  token = null; D = null; onbellek.delete(aktif); sohbetler.clear();
+  if (pencere.open) pencere.close();
+  if (kulupler.length) return kulupSec(kulupler[0].id);
+  abonelik = null; eslenen.clear(); kayitOkundu = false; aktif = 1; kulupleriYaz();
   girisCiz();
 }
 
@@ -88,21 +129,52 @@ async function dugmeyle(dugme, is) {
 
 // ---------- Ortak parçalar ----------
 
+const kitapMi = () => D?.kulup.tip === 'kitap';
+const sz = (film, kitap) => kitapMi() ? kitap : film;   // iki kulübün farklı sözcükleri
+const secilenAdi = () => `${{ hafta: 'Haftanın', ay: 'Ayın' }[D.kulup.donem] || 'Kulübün'} ${sz('filmi', 'kitabı')}`;
+const kucuk = s => s.toLocaleLowerCase('tr');
 const filmAdi = f => f.trAd || f.ad;
-const afis = (imdb, ad, boy = 'small') =>
-  `<span class="afis"><span>${esc(ad)}</span><img src="https://images.metahub.space/poster/${boy}/${esc(imdb)}/img" alt="" loading="lazy" decoding="async"></span>`;
-const imdbLink = (imdb, f) => `<a class="imdb" href="https://www.imdb.com/title/${esc(imdb)}/" target="_blank" rel="noopener noreferrer" aria-label="${esc(filmAdi(f))} IMDb sayfası${f.imdbPuan ? `, puanı ${esc(f.imdbPuan.replace('.', ','))}` : ''}">IMDb${f.imdbPuan ? ` <b>${esc(f.imdbPuan.replace('.', ','))}</b>` : ''}</a>`;
-const kunye = f => [f.yil, f.sure, f.tur].filter(Boolean).map(esc).join(', ');
+const yapan = f => f.yonetmen || f.yazar;
+const fotolar = new Map();   // telefonla çekilmiş kapaklar, bir kez indirilir
+const kapakUrl = (id, f, boy) => /^tt/.test(id) ? `https://images.metahub.space/poster/${boy}/${id}/img`
+  : f.kapak === 'foto' ? fotolar.get(id) || '' : f.kapakVeri || (boy === 'medium' ? f.kapak?.replace(/-M\.jpg$/, '-L.jpg') : f.kapak) || '';
+const afis = (id, f, boy = 'small') => {
+  const u = kapakUrl(id, f, boy), bekleyen = f.kapak === 'foto' && !u;
+  return `<span class="afis"><span>${esc(filmAdi(f))}</span>${u ? `<img src="${esc(u)}" alt="" loading="lazy" decoding="async">` : bekleyen ? `<i data-foto="${esc(id)}"></i>` : ''}</span>`;
+};
+async function fotolariGetir() {
+  for (const id of new Set([...document.querySelectorAll('[data-foto]')].map(x => x.dataset.foto))) {
+    if (!fotolar.has(id)) { fotolar.set(id, ''); const v = await cagir('fk_kapak', { p_token: token, p_id: id }).catch(() => ''); if (v) fotolar.set(id, v); else { fotolar.delete(id); continue; } }
+    if (!fotolar.get(id)) continue;
+    for (const x of document.querySelectorAll(`[data-foto="${id}"]`)) { const r = new Image(); r.alt = ''; r.src = fotolar.get(id); x.replaceWith(r); }
+    gorunumUygula();
+  }
+}
+// Filmde IMDb, kitapta Goodreads; kitap 1000Kitap ya da idefix linkiyle eklendiyse o sayfa
+function kaynakLink(id, f) {
+  const film = /^tt/.test(id), site = film ? 'IMDb' : { '1000kitap.com': '1000Kitap', 'idefix.com': 'idefix' }[f.link && new URL(f.link).hostname.replace('www.', '')] || 'Goodreads';
+  const url = film ? `https://www.imdb.com/title/${id}/` : f.link || `https://www.goodreads.com/search?q=${encodeURIComponent(`${f.ad} ${f.yazar || ''}`)}`;
+  const p = f.imdbPuan?.replace('.', ',');
+  return `<a class="imdb" href="${esc(url)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(filmAdi(f))} ${site} sayfası${p ? `, puanı ${esc(p)}` : ''}">${site}${p ? ` <b>${esc(p)}</b>` : ''}</a>`;
+}
+const kunye = f => [f.yil, f.sure, f.tur, f.sayfa && `${f.sayfa} sayfa`, f.yayinevi].filter(Boolean).map(esc).join(', ');
 const basHarf = ad => [...ad.trim().split(/\s+/)].slice(0, 2).map(x => [...x][0]).join('').toLocaleUpperCase('tr');
 const ik = ad => `<svg class="ik" aria-hidden="true"><use href="#i-${ad}"/></svg>`;
 const kisi = (ad, dolu) => `<span class="kisi ${dolu ? 'dolu' : ''}" aria-hidden="true">${esc(basHarf(ad))}</span>`;
-const baslik = (simge, ad, alt) => `<header class="kart bas"><span class="yuvarlak">${ik(simge)}</span><div><h1>${esc(ad)}</h1><p>${alt}</p></div>
+const KISA = { film: 'Film', kitap: 'Kitap' };
+const gecis = () => kulupler.length < 2 ? '' : `<div class="seg gecis" role="group" aria-label="Kulüp">${kulupler.map(k =>
+  `<button type="button" data-is="kulup" data-id="${k.id}" aria-pressed="${k.id === aktif}">${ik(k.tip === 'kitap' ? 'kitap' : 'bilet')}${esc(kulupler.filter(x => x.tip === k.tip).length > 1 ? k.ad : KISA[k.tip])}</button>`).join('')}</div>`;
+const baslik = (simge, ad, alt) => `${gecis()}<header class="kart bas"><span class="yuvarlak">${ik(simge)}</span><div><h1>${esc(ad)}</h1><p>${alt}</p></div>
   <button class="yuvarlak" type="button" data-is="profil" aria-label="Profil, davet ve görünüm">${esc(basHarf(D.ben.ad))}</button></header>`;
 const sayi = n => Number(n).toLocaleString('tr-TR', { maximumFractionDigits: 1 });
 // Saate gelen bulunma eki: 21.00'de, 19.00'da, 23.00'te
 const SAAT_EKI = 'da de de te te te da de de da da de de te te te da de de da de de de te'.split(' ');
 const saatYaz = s => String(s).padStart(2, '0') + '.00';
 const kapanisYazi = () => {
+  if (new Date(D.kapanis) - Date.now() - saatFarki > 7 * 864e5) {   // uzak kapanışta gün adı yetmez
+    const t = new Date(D.kapanis), s = +t.toLocaleString('en-GB', { timeZone: 'Europe/Istanbul', hour: '2-digit' });
+    return `${t.toLocaleDateString('tr-TR', { timeZone: 'Europe/Istanbul', day: 'numeric', month: 'long' })} ${saatYaz(s)}'${SAAT_EKI[s]}`;
+  }
   const p = new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', weekday: 'long', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(D.kapanis));
   const al = t => p.find(x => x.type === t).value;
   return `${al('weekday').toLocaleLowerCase('tr')} ${al('hour')}.${al('minute')}'${SAAT_EKI[+al('hour') % 24]}`;
@@ -128,28 +200,28 @@ function puanListesi(f) {
 
 function haftaCiz() {
   const h = D.haftanin, n = D.adaylar.length;
-  const bas = baslik('bilet', D.kulup.ad, h ? 'Haftanın filmi' : 'İlk film henüz seçilmedi');
-  const siradaki = `<section class="kart siradaki"><div><h2>Sıradaki film</h2><p class="soluk kucuk-yazi" style="margin-top:4px">${kapanisYazi().replace(/^./, c => c.toLocaleUpperCase('tr'))} belli oluyor</p>
+  const bas = baslik(sz('bilet', 'kitap'), D.kulup.ad, h ? secilenAdi() : sz('İlk film henüz seçilmedi', 'İlk kitap henüz seçilmedi'));
+  const siradaki = `<section class="kart siradaki"><div><h2>${sz('Sıradaki film', 'Sıradaki kitap')}</h2><p class="soluk kucuk-yazi" style="margin-top:4px">${kapanisYazi().replace(/^./, c => c.toLocaleUpperCase('tr'))} belli oluyor</p>
       <p class="buyuk" data-kalan>${kalanYazi()}</p></div>
-    ${n ? `<div class="mini" aria-hidden="true">${D.adaylar.slice(0, 3).map(a => afis(a.imdb, filmAdi(a.film))).join('')}</div>` : '<span></span>'}
-    <a class="d ikinci" href="${n ? '#adaylar' : '#oner'}">${n ? `${n} adayı gör, oy ver` : 'Film öner'}</a></section>`;
+    ${n ? `<div class="mini" aria-hidden="true">${D.adaylar.slice(0, 3).map(a => afis(a.imdb, a.film)).join('')}</div>` : '<span></span>'}
+    <a class="d ikinci" href="${n ? '#adaylar' : '#oner'}">${n ? `${n} adayı gör, oy ver` : sz('Film öner', 'Kitap öner')}</a></section>`;
   if (!h) {
-    return `<div class="sayfa">${bas}${bildirimDavetKarti()}<section class="kart"><h2 style="font-size:24px">${n ? 'Kulübün ilk filmi seçiliyor' : 'İlk filmi sen öner'}</h2>
-      <p class="soluk">${n ? 'En çok oyu alan aday, haftanın filmi olacak.' : 'Bir film öner, arkadaşların da önersin. Sonra birlikte oylayın.'}</p>
-      ${n ? '' : `<div class="dugmeler"><a class="d" href="#oner">${ik('ara')}Film öner</a></div>`}</section>${n ? siradaki : ''}</div>`;
+    return `<div class="sayfa">${bas}${bildirimDavetKarti()}<section class="kart"><h2 style="font-size:24px">${n ? sz('Kulübün ilk filmi seçiliyor', 'Kulübün ilk kitabı seçiliyor') : sz('İlk filmi sen öner', 'İlk kitabı sen öner')}</h2>
+      <p class="soluk">${n ? `En çok oyu alan aday, ${kucuk(secilenAdi())} olacak.` : sz('Bir film öner, arkadaşların da önersin. Sonra birlikte oylayın.', 'Bir kitap öner, arkadaşların da önersin. Sonra birlikte oylayın.')}</p>
+      ${n ? '' : `<div class="dugmeler"><a class="d" href="#oner">${ik('ara')}${sz('Film öner', 'Kitap öner')}</a></div>`}</section>${n ? siradaki : ''}</div>`;
   }
   const f = h.film, izledi = new Set(h.izleyen);
   const kisiler = [...h.izleyen, ...D.uyeler.map(u => u.ad).filter(a => !izledi.has(a))];
   return `<div class="sayfa">${bas}${bildirimDavetKarti()}<section class="kart">
-      <div class="film-ust">${afis(h.imdb, filmAdi(f), 'medium')}
+      <div class="film-ust">${afis(h.imdb, f, 'medium')}
         <div><h2>${esc(filmAdi(f))}</h2>
           ${f.trAd ? `<p class="asil">${esc(f.ad)}</p>` : ''}
-          <p>${kunye(f)}</p>${f.yonetmen ? `<p>${esc(f.yonetmen)}</p>` : ''}
-          <div class="film-alt">${imdbLink(h.imdb, f)}<button class="metin" data-is="detay" data-id="${h.id}">${ik('bilgi')}Ayrıntılar</button></div></div></div>
+          <p>${kunye(f)}</p>${yapan(f) ? `<p>${esc(yapan(f))}</p>` : ''}
+          <div class="film-alt">${kaynakLink(h.imdb, f)}<button class="metin" data-is="detay" data-id="${h.id}">${ik('bilgi')}Ayrıntılar</button></div></div></div>
       <div class="oyuk alinti">${kisi(h.oneren)}<div><b>${esc(h.oneren)} önerdi</b>${h.aciklama ? `<p>${esc(h.aciklama)}</p>` : ''}</div></div>
-      <div class="izleme"><span>${izledi.size ? `${kisiler.length} kişiden ${izledi.size} kişi izledi` : 'Henüz kimse izlemedi'}</span></div>
-      <ul class="kisiler">${kisiler.map(a => `<li title="${esc(a)}" aria-label="${esc(a)}${izledi.has(a) ? ' izledi' : ' henüz izlemedi'}">${kisi(a, izledi.has(a))}</li>`).join('')}</ul>
-      <div class="dugmeler"><button class="d ${h.benim ? 'ikinci' : ''}" data-is="puan" data-id="${h.id}">${h.benim ? `Puanın ${h.benim.puan}, değiştir` : `${ik('tamam')}İzledim, puan ver`}</button></div>
+      <div class="izleme"><span>${izledi.size ? `${kisiler.length} kişiden ${izledi.size} kişi ${sz('izledi', 'bitirdi')}` : sz('Henüz kimse izlemedi', 'Henüz kimse bitirmedi')}</span></div>
+      <ul class="kisiler">${kisiler.map(a => `<li title="${esc(a)}" aria-label="${esc(a)}${izledi.has(a) ? sz(' izledi', ' bitirdi') : sz(' henüz izlemedi', ' henüz bitirmedi')}">${kisi(a, izledi.has(a))}</li>`).join('')}</ul>
+      <div class="dugmeler"><button class="d ${h.benim ? 'ikinci' : ''}" data-is="puan" data-id="${h.id}">${h.benim ? `Puanın ${h.benim.puan}, değiştir` : `${ik('tamam')}${sz('İzledim', 'Bitirdim')}, puan ver`}</button></div>
       ${h.benim ? '' : '<p class="alt-not">Puanlar ve yorumlar, sen puan verince açılır.</p>'}
     </section>
     ${sohbetKutusu(h.id, 'kart')}
@@ -161,49 +233,62 @@ function adaylarCiz() {
   return `<div class="sayfa">${baslik('oy', 'Adaylar', `Oylama ${kapanisYazi()} bitiyor`)}
     ${D.adaylar.length ? `<div class="kart hak"><span><b>${kalan > 0 ? `${kalan} oy hakkın kaldı` : 'Oylarını kullandın'}</b></span><div aria-hidden="true">${Array.from({ length: hak }, (_, i) => `<i class="${i < kalan ? 'var' : ''}"></i>`).join('')}</div></div>
     <ul class="kart liste">${D.adaylar.map(a => `<li>
-      <button class="ac" data-is="detay" data-id="${a.id}" aria-label="${esc(filmAdi(a.film))} ayrıntıları">${afis(a.imdb, filmAdi(a.film))}</button>
+      <button class="ac" data-is="detay" data-id="${a.id}" aria-label="${esc(filmAdi(a.film))} ayrıntıları">${afis(a.imdb, a.film)}</button>
       <div><button class="ac" data-is="detay" data-id="${a.id}"><h2>${esc(filmAdi(a.film))}</h2>
-        <p class="soluk">${[a.film.yil, a.film.yonetmen].filter(Boolean).map(esc).join(', ')}</p>
+        <p class="soluk">${[a.film.yil, yapan(a.film)].filter(Boolean).map(esc).join(', ')}</p>
         <p class="not">${a.aciklama ? `${esc(a.oneren)}: ${esc(a.aciklama)}` : `${esc(a.oneren)} önerdi`}</p>
-        ${a.kalan === 1 ? '<p><span class="etiket">Son haftası</span></p>' : ''}</button>${imdbLink(a.imdb, a.film)}</div>
+        ${a.kalan === 1 ? `<p><span class="etiket">${D.kulup.donem === 'hafta' ? 'Son haftası' : 'Son oylaması'}</span></p>` : ''}</button>${kaynakLink(a.imdb, a.film)}</div>
       <button class="oy" data-is="oy" data-id="${a.id}" aria-pressed="${a.oyum}" aria-label="${esc(filmAdi(a.film))}: ${a.oy} oy. ${a.oyum ? 'Oyunu geri al' : 'Oy ver'}"><b>${a.oy}</b>${a.oyum ? 'Oyladın' : 'Oy ver'}</button></li>`).join('')}</ul>`
-    : `<section class="kart"><h2>Henüz aday yok</h2><p class="soluk">İlk öneriyi sen yap, arkadaşların oylasın.</p><div class="dugmeler"><a class="d" href="#oner">${ik('ara')}Film öner</a></div></section>`}</div>`;
+    : `<section class="kart"><h2>Henüz aday yok</h2><p class="soluk">İlk öneriyi sen yap, arkadaşların oylasın.</p><div class="dugmeler"><a class="d" href="#oner">${ik('ara')}${sz('Film öner', 'Kitap öner')}</a></div></section>`}</div>`;
 }
 
 function izlenenlerCiz() {
   const l = [...D.izlenenler];
   if (siralama === 'puan') l.sort((a, b) => (b.ortalama ?? -1) - (a.ortalama ?? -1));
   if (siralama === 'bekleyen') l.sort((a, b) => !!a.benim - !!b.benim);
-  return `<div class="sayfa">${baslik('yildiz', 'İzlenenler', l.length ? `${l.length} film` : 'Kulübün arşivi')}
+  return `<div class="sayfa">${baslik('yildiz', sz('İzlenenler', 'Okunanlar'), l.length ? `${l.length} ${sz('film', 'kitap')}` : 'Kulübün arşivi')}
     ${l.length ? `<div class="seg" role="group" aria-label="Sıralama">${[['yeni', 'En yeni'], ['puan', 'En sevilen'], ['bekleyen', 'Puanlamadığım']]
       .map(([k, a]) => `<button data-is="sirala" data-k="${k}" aria-pressed="${siralama === k}">${a}</button>`).join('')}</div>
     <ul class="kart liste">${l.map(f => `<li>
-      <button class="ac" data-is="detay" data-id="${f.id}" aria-label="${esc(filmAdi(f.film))} ayrıntıları">${afis(f.imdb, filmAdi(f.film))}</button>
+      <button class="ac" data-is="detay" data-id="${f.id}" aria-label="${esc(filmAdi(f.film))} ayrıntıları">${afis(f.imdb, f.film)}</button>
       <button class="ac" data-is="detay" data-id="${f.id}"><h2>${esc(filmAdi(f.film))}</h2>
-        <p class="soluk">${[f.film.yil, f.film.yonetmen].filter(Boolean).map(esc).join(', ')}</p>
+        <p class="soluk">${[f.film.yil, yapan(f.film)].filter(Boolean).map(esc).join(', ')}</p>
         <p>${f.izleyen.length} kişi puanladı${f.benim ? `, sen ${f.benim.puan}` : ''}</p></button>
       ${f.ortalama != null ? `<span class="orta" aria-label="Ortalama ${sayi(f.ortalama)}">${sayi(f.ortalama)}</span>` : f.benim ? '<span></span>' : `<button class="d kucuk" data-is="puan" data-id="${f.id}">Puanla</button>`}</li>`).join('')}</ul>`
-    : '<section class="kart"><p class="soluk">Haftanın filmi değiştikçe eskileri ortalama puanlarıyla burada birikir. Geç izlediğin filmi de buradan puanlayabilirsin.</p></section>'}</div>`;
+    : `<section class="kart"><p class="soluk">${secilenAdi()} değiştikçe eskileri ortalama puanlarıyla burada birikir. ${sz('Geç izlediğin filmi', 'Geç bitirdiğin kitabı')} de buradan puanlayabilirsin.</p></section>`}</div>`;
 }
 
 function onerCiz() {
   const kalan = D.kulup.oneriSiniri - D.adaylar.filter(a => a.benimOnerim).length;
-  return `<div class="sayfa">${baslik('ara', 'Film öner', kalan > 0 ? `${kalan} öneri hakkın var` : 'Hakkın dolu, önce bir önerini geri çek')}
+  return `<div class="sayfa">${baslik('ara', sz('Film öner', 'Kitap öner'), kalan > 0 ? `${kalan} öneri hakkın var` : 'Hakkın dolu, önce bir önerini geri çek')}
     <div class="kart arama hak">${ik('ara')}
-      <input id="ara" type="search" enterkeyhint="search" autocomplete="off" placeholder="Film adı, Türkçe de olur" aria-label="Film adı" value="${esc(arama.q)}"></div>
+      <input id="ara" type="search" enterkeyhint="search" autocomplete="off" placeholder="${sz('Film adı, Türkçe de olur', 'Kitap, yazar ya da link')}" aria-label="${sz('Film adı', 'Kitap adı, yazar ya da kitap linki')}" value="${esc(arama.q)}"></div>
     <div id="sonuclar" aria-live="polite">${sonucCiz()}</div></div>`;
 }
 
 function sonucCiz() {
   const not = t => `<section class="kart"><p class="soluk">${t}</p></section>`;
+  if (kitapMi()) return kitapSonucCiz(not);
   if (arama.hata) return not(esc(arama.hata));
   if (!arama.sonuc) return arama.q.trim().length > 1 ? not('Aranıyor') : not('Önermek istediğin filmi ara, afişine dokun ve nedenini bir cümleyle yaz.');
   if (!arama.sonuc.length) return not('Bu adla film bulunamadı. Özgün adını ya da daha kısa bir bölümünü dene.');
   const aday = new Set(D.adaylar.map(a => a.imdb));
   const secilen = new Set([D.haftanin, ...D.izlenenler].filter(Boolean).map(a => a.imdb));
-  return `<section class="kart izgara">${arama.sonuc.map(m => `<button data-is="oner-ac" data-id="${esc(m.id)}">${afis(m.id, m.name)}<b>${esc(m.name)}</b><span class="soluk">${esc(m.releaseInfo)}</span>${
+  return `<section class="kart izgara">${arama.sonuc.map(m => `<button data-is="oner-ac" data-id="${esc(m.id)}">${afis(m.id, { ad: m.name })}<b>${esc(m.name)}</b><span class="soluk">${esc(m.releaseInfo)}</span>${
     aday.has(m.id) ? '<br><span class="etiket">Aday</span>' : secilen.has(m.id) ? '<br><span class="etiket">Seçildi</span>' : ''}</button>`).join('')}</section>`;
 }
+
+function kitapSonucCiz(not) {
+  const yardim = ilk => `<section class="kart"><h2>${ilk ? 'Yeni çıkan bir kitap mı?' : 'Aradığın burada yok mu?'}</h2>
+    <p class="soluk">Kitabın 1000Kitap, Goodreads ya da idefix'teki linkini yukarıdaki kutuya yapıştır. Kapağı ve bilgileri kendiliğinden gelir.</p>
+    <div class="dugmeler"><button class="d ikinci" data-is="kitap-elle">Elle ekle</button></div></section>`;
+  if (arama.hata) return not(esc(arama.hata)) + yardim();
+  if (!arama.sonuc) return arama.link ? not('Kitap sayfası okunuyor') : arama.q.trim().length > 1 ? not('Aranıyor') : not('Önermek istediğin kitabı adıyla ya da yazarıyla ara, kapağına dokun.') + yardim(1);
+  if (!arama.sonuc.length) return not('Bu adla kitap bulunamadı.') + yardim();
+  return `<section class="kart izgara">${arama.sonuc.map((k, i) => { const v = kitapVar(k); return `<button data-is="kitap-ac" data-n="${i}">${afis(k.id, k)}<b>${esc(k.ad)}</b><span class="soluk">${esc(k.yazar)}</span>${
+    v ? `<br><span class="etiket">${'oyum' in v ? 'Aday' : 'Seçildi'}</span>` : ''}</button>`; }).join('')}</section>${yardim()}`;
+}
+const kitapVar = k => [D.haftanin, ...D.adaylar, ...D.izlenenler].find(x => x && (x.imdb === k.id || KITAP.anahtar(x.film.ad, x.film.yazar) === KITAP.anahtar(k.ad, k.yazar)));
 
 let aramaSuresi, aramaIptal;
 function ara(q) {
@@ -211,24 +296,45 @@ function ara(q) {
   clearTimeout(aramaSuresi); aramaIptal?.abort();
   const t = q.trim();
   const goster = () => { const s = $('#sonuclar'); if (s) s.innerHTML = sonucCiz(); };
+  const link = kitapMi() && t.match(/(?:https?:\/\/)?(?:www\.)?(?:1000kitap|goodreads|idefix)\.com\/\S+|https?:\/\/\S+/i)?.[0];
+  arama.link = !!link;
   goster();
   if (t.length < 2) return;
   aramaSuresi = setTimeout(async () => {
     const c = aramaIptal = new AbortController();
+    if (kitapMi()) {
+      try {
+        if (link) { const k = await linkOku(link, c.signal); if (c.signal.aborted) return; $('#ara')?.blur(); arama = { q: '', sonuc: null, hata: '' }; ciz(); return kitapOnerAc(k); }
+        arama.sonuc = await KITAP.ara(t, c.signal);
+      } catch (e) { if (c.signal.aborted) return; arama.hata = link ? e.message : 'Kitap arama servisine ulaşılamadı. Biraz sonra yeniden dene.'; }
+      if (!c.signal.aborted) goster();
+      return;
+    }
     try {
       const y = await fetch(`${CINEMETA}/catalog/movie/top/search=${encodeURIComponent(t)}.json`, { signal: c.signal });
       if (!y.ok) throw 0;
       arama.sonuc = ((await y.json()).metas || []).filter(m => /^tt\d{5,10}$/.test(m.id)).slice(0, 30);
     } catch { if (c.signal.aborted) return; arama.hata = 'Film arama servisine ulaşılamadı. Biraz sonra yeniden dene.'; }
     if (!c.signal.aborted) goster();
-  }, 350);
+  }, link ? 50 : kitapMi() ? 600 : 350);
+}
+
+// Sayfayı sunucudaki işlev okur; tarayıcı başka siteleri okuyamaz
+async function linkOku(link, sinyal) {
+  let y;
+  try {
+    y = await (await fetch(`${AYAR.supabaseAdresi.replace(/\/+$/, '')}/functions/v1/bildirim`, { method: 'POST', signal: sinyal,
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ link: /^http/i.test(link) ? link : 'https://' + link, token }) })).json();
+  } catch { throw new Error('Link okunamadı. Biraz sonra yeniden dene ya da kitabı elle ekle.'); }
+  if (!y.kitap) throw new Error(y.hata || 'Link okunamadı.');
+  return { ...y.kitap, id: await KITAP.kimlik(y.kitap.ad, y.kitap.yazar) };
 }
 
 // ---------- Sohbet ----------
 
 const sohbetler = new Map();   // film başına son mesajlar ve yarım kalan taslak
 const sohbet = id => { if (!sohbetler.has(id)) sohbetler.set(id, { surum: null, mesajlar: null, taslak: '', spoiler: false, hata: false, yanit: null, menu: 0 }); return sohbetler.get(id); };
-const okunan = () => +yazar.oku('fk_okunan') || 0;
+const okunan = id => +yazar.oku(ozel('fk_okunan', id)) || 0;
 
 function sohbetKutusu(id, sinif) {
   const s = sohbet(id);
@@ -264,7 +370,7 @@ function balon(m, id, silinir, acik) {
   const kilitli = m.metin == null;
   const alt = m.yanit ? `<button class="alinti-kutu" type="button" data-is="mesaja-git" data-id="${m.yanit.id}" aria-label="Yanıtlanan mesaja git">${alinti(m.yanit)}</button>` : '';
   const b = kilitli
-    ? '<p class="balon silik"><span class="gizli" aria-hidden="true">Bu filmin sonunda olanlar</span><span class="not">Spoiler, puan verince açılır</span></p>'
+    ? `<p class="balon silik"><span class="gizli" aria-hidden="true">Bu ${sz('filmin', 'kitabın')} sonunda olanlar</span><span class="not">Spoiler, puan verince açılır</span></p>`
     : `<div class="balon">${alt}${esc(m.metin)}${m.spoiler ? ' <span class="etiket">Spoiler</span>' : ''}</div>`;
   if (kilitli && !silinir) return `<div class="satir">${b}</div>`;   // okuyamadığı mesaja yanıt veremez
   return `<div class="satir">${b}<button class="uc-nokta" type="button" data-is="mesaj-sec" data-id="${m.id}" data-film="${id}" aria-label="${m.ben ? 'Mesajın' : esc(m.ad) + ' mesajı'} için seçenekler" aria-expanded="${acik}">${ik('nokta')}</button></div>
@@ -277,7 +383,7 @@ function mesajlariCiz(id, sonaIn) {
   for (const k of document.querySelectorAll(`[data-sohbet="${id}"] .mesajlar`)) {
     const sonda = sonaIn || !k.childElementCount || k.scrollHeight - k.scrollTop - k.clientHeight < 60;
     if (!s.mesajlar) k.innerHTML = `<p class="soluk">${s.hata ? 'Sohbet yüklenemedi, yeniden deneniyor.' : 'Yükleniyor'}</p>`;
-    else if (!s.mesajlar.length) k.innerHTML = '<p class="soluk">İlk mesajı sen yaz. Filmi izlemeyenler için spoiler olan mesajını işaretle.</p>';
+    else if (!s.mesajlar.length) k.innerHTML = `<p class="soluk">İlk mesajı sen yaz. ${sz('Filmi izlemeyenler', 'Kitabı bitirmeyenler')} için spoiler olan mesajını işaretle.</p>`;
     else k.innerHTML = s.mesajlar.map((m, i) => {
       const once = s.mesajlar[i - 1], devam = once && once.ad === m.ad && new Date(m.zaman) - new Date(once.zaman) < 300000;
       const silinir = m.ben || D.ben.yonetici;
@@ -296,7 +402,7 @@ function mesajAl(id, y, sonaIn) {
   if (y.mesajlar || ilk) mesajlariCiz(id, sonaIn || ilk);
   // Yalnızca haftanın filmi okunmamış işareti üretir
   const son = s.mesajlar?.at(-1)?.id || 0;
-  if (D?.haftanin?.id === id && son > okunan()) yazar.yaz('fk_okunan', son);
+  if (D?.haftanin?.id === id && son > okunan()) yazar.yaz(ozel('fk_okunan'), son);
   okunmamisCiz();
 }
 
@@ -320,22 +426,30 @@ const isaretle = (sekme, ad, var_, ek) => {
   a.classList.toggle('yeni', var_);
   var_ ? a.setAttribute('aria-label', `${ad}, ${ek}`) : a.removeAttribute('aria-label');
 };
+const ADLAR = () => ({ hafta: { hafta: 'Bu hafta', ay: 'Bu ay' }[D?.kulup.donem] || 'Şimdi', adaylar: 'Adaylar', oner: sz('Film öner', 'Kitap öner'), izlenenler: sz('İzlenenler', 'Okunanlar') });
+const gorulenler = id => { try { const g = JSON.parse(yazar.oku(ozel('fk_gorulen', id))); return Array.isArray(g) ? g : null; } catch { return null; } };
+const yeniMesaj = (d, id) => !!d?.haftanin && d.haftanin.sonMesaj > okunan(id);
+const yeniAday = (d, id) => { const g = gorulenler(id); return !!g && d.adaylar.some(a => !a.benimOnerim && !g.includes(a.id)); };
 function okunmamisCiz() {
-  isaretle('hafta', 'Bu hafta', !!D?.haftanin && D.haftanin.sonMesaj > okunan() && sayfa() !== 'hafta', 'yeni mesaj var');
-  // Adaylar: bu telefonda henüz görülmemiş, başkasının önerdiği film
-  if (!D) return isaretle('adaylar', 'Adaylar', false);
-  const simdiki = D.adaylar.map(a => a.id);
-  let gorulen; try { gorulen = JSON.parse(yazar.oku('fk_gorulen')); } catch { /* bozuk kayıt yok sayılır */ }
-  if (!Array.isArray(gorulen) || sayfa() === 'adaylar') {   // ilk açılışta eskiler yeni sayılmaz
-    if (JSON.stringify(gorulen) !== JSON.stringify(simdiki)) yazar.yaz('fk_gorulen', JSON.stringify(simdiki));
-    gorulen = simdiki;
+  const ad = ADLAR();
+  isaretle('hafta', ad.hafta, yeniMesaj(D) && sayfa() !== 'hafta', 'yeni mesaj var');
+  // Adaylar: bu telefonda henüz görülmemiş, başkasının önerisi
+  if (!D) return isaretle('adaylar', ad.adaylar, false);
+  const simdiki = JSON.stringify(D.adaylar.map(a => a.id)), g = gorulenler();
+  if ((!g || sayfa() === 'adaylar') && JSON.stringify(g) !== simdiki) yazar.yaz(ozel('fk_gorulen'), simdiki);   // ilk açılışta eskiler yeni sayılmaz
+  isaretle('adaylar', ad.adaylar, yeniAday(D), 'yeni öneri var');
+}
+function gecisIsaretle() {
+  for (const b of document.querySelectorAll('.gecis button')) {
+    const id = +b.dataset.id, d = onbellek.get(id), yeni = id !== aktif && !!d && (yeniMesaj(d, id) || yeniAday(d, id));
+    b.classList.toggle('yeni', yeni); yeni ? b.setAttribute('aria-label', `${b.textContent}, yenilik var`) : b.removeAttribute('aria-label');
   }
-  isaretle('adaylar', 'Adaylar', D.adaylar.some(a => !a.benimOnerim && !gorulen.includes(a.id)), 'yeni öneri var');
 }
 
 // ---------- Bildirimler ----------
 
-const TERCIHLER = [['film', 'Haftanın filmi belli olunca'], ['hatirlatma', 'Oy vermediysem, bitmesine 3 saat kala'], ['mesaj', 'Sohbete mesaj gelince'], ['oneri', 'Yeni film önerilince']];
+const TERCIHLER = () => [['film', `${secilenAdi()} belli olunca`], ['hatirlatma', `Oy vermediysem, ${D.kulup.donem === 'ay' ? 'bitmeden bir gün önce' : 'bitmesine 3 saat kala'}`], ['mesaj', 'Sohbete mesaj gelince'], ['oneri', sz('Yeni film önerilince', 'Yeni kitap önerilince')]];
+const kapali = (id = aktif) => !!yazar.oku(ozel('fk_bildirim_kapali', id));   // bu telefonda yalnızca bu kulübün bildirimi kapatılmış
 const iosTarayici = /iPhone|iPad|iPod/.test(navigator.userAgent) && !navigator.standalone;
 let abonelik = null;       // bu telefonun bildirim kaydı
 let kayitOkundu = false;   // okunana kadar "kapalı" sanılıp kart bir an görünmesin
@@ -346,7 +460,7 @@ function bildirimDurumu() {
   if (!D.bildirim.anahtar) return 'yok';
   if (Notification.permission === 'denied') return 'engelli';
   if (Notification.permission !== 'granted') return 'kapali';
-  return abonelik ? 'acik' : kayitOkundu ? 'kapali' : 'yok';
+  return abonelik ? (kapali() ? 'kapali' : 'acik') : kayitOkundu ? 'kapali' : 'yok';
 }
 
 const anahtarBayt = () => Uint8Array.from(atob(D.bildirim.anahtar.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
@@ -357,15 +471,17 @@ async function aboneKaydet(a) {
 }
 
 // Telefon bu kaydı ara sıra değiştirebilir; her açılışta bir kez eşitlenir.
-let eslendi = false;
+const eslenen = new Set();
 async function bildirimEsle() {
-  if (eslendi || !D?.bildirim?.anahtar || !('PushManager' in window) || !('Notification' in window) || Notification.permission !== 'granted') return;
-  eslendi = true;
+  if (eslenen.has(aktif) || !D?.bildirim?.anahtar || !('PushManager' in window) || !('Notification' in window) || Notification.permission !== 'granted') return;
+  const id = aktif;
+  eslenen.add(id);
   try { abonelik = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); } catch { /* kayıt yok sayılır */ }
   kayitOkundu = true;
-  if (!token) return;
+  if (!token || id !== aktif) { eslenen.delete(id); return; }
   if (!abonelik) { ciz(); izinSonradanVerildi(); return; }   // izin var ama kayıt yok: kart şimdi görünür
-  try { await aboneKaydet(abonelik); } catch { eslendi = false; }
+  if (kapali()) return ciz();
+  try { await aboneKaydet(abonelik); } catch { eslenen.delete(id); }
 }
 
 // Chrome bazen izin penceresini hiç açmadan isteği engeller; ne yapılacağı burada anlatılır.
@@ -374,7 +490,7 @@ const izinAdimlari = () => /Android/.test(navigator.userAgent)
       <li><b>İzinler</b> ya da <b>Bildirimler</b> satırını aç, bildirimlere <b>izin ver</b>.</li>
       <li>Buraya dön. İzin gelince bildirimler kendiliğinden açılır.</li></ol>
       <p class="soluk kucuk-yazi">Simge ya da satır yoksa: Chrome'da üç nokta, Ayarlar, Site ayarları, Bildirimler. Oradan ${esc(location.host)} için izin ver. Telefon ayarlarında Chrome'un bildirimleri de açık olmalı.</p>`
-  : `<ol class="adimlar"><li>Telefonun ya da tarayıcının ayarlarında Film Kulübü için bildirimlere izin ver.</li><li>Uygulamayı kapatıp yeniden aç.</li></ol>`;
+  : `<ol class="adimlar"><li>Telefonun ya da tarayıcının ayarlarında ${esc(document.title)} için bildirimlere izin ver.</li><li>Uygulamayı kapatıp yeniden aç.</li></ol>`;
 function izinYardimi() {
   pencereAc(`<h2 id="pencereBaslik">Bildirim izni kapalı</h2><p class="soluk" style="margin-top:8px">Tarayıcı izin vermedi ya da soruyu göstermeden engelledi.</p>
     ${izinAdimlari()}<div class="dugmeler"><button class="d" data-is="bildirim-ac">Yeniden dene</button></div>`);
@@ -405,18 +521,22 @@ async function telefonuKaydetYap() {
   try { a ||= await k.pushManager.subscribe(secenek); }
   catch { throw new Error('Bildirim servisine ulaşılamadı. Biraz sonra yeniden dene.'); }
   await aboneKaydet(a);
+  yazar.yaz(ozel('fk_bildirim_kapali'), null); eslenen.add(aktif); kayitOkundu = true;
 }
 
+// Yalnızca açık olan kulübün bildirimleri kapanır; öteki kulüp de kapalıysa telefonun kaydı silinir.
 async function bildirimKapat() {
-  yazar.yaz('fk_bildirim_istedi', null);
-  const a = abonelik; abonelik = null;
+  const a = abonelik;
+  yazar.yaz(ozel('fk_bildirim_kapali'), '1');
+  const kullanan = kulupler.some(k => k.id !== aktif && !kapali(k.id));
+  if (!kullanan) { abonelik = null; yazar.yaz('fk_bildirim_istedi', null); }
   if (!a) return;
-  try { await cagir('fk_abone_sil', { p_token: token, p_adres: a.endpoint }); } finally { await a.unsubscribe().catch(() => {}); }
+  try { await cagir('fk_abone_sil', { p_token: token, p_adres: a.endpoint }); } finally { if (!kullanan) await a.unsubscribe().catch(() => {}); }
 }
 
 function bildirimDavetKarti() {
-  if (!['kapali', 'engelli'].includes(bildirimDurumu()) || yazar.oku('fk_bildirim_sonra')) return '';
-  return `<section class="kart"><h2>Haberin olsun</h2><p class="soluk">Haftanın filmi, yeni öneriler ve sohbet mesajları için bildirim al.</p>
+  if (!['kapali', 'engelli'].includes(bildirimDurumu()) || yazar.oku(ozel('fk_bildirim_sonra'))) return '';
+  return `<section class="kart"><h2>Haberin olsun</h2><p class="soluk">${secilenAdi()}, yeni öneriler ve sohbet mesajları için bildirim al.</p>
     <div class="yan-yana"><button class="d" data-is="bildirim-ac">${ik('zil')}Bildirimleri aç</button><button class="d ikinci kucuk" data-is="bildirim-sonra">Şimdi değil</button></div></section>`;
 }
 
@@ -428,7 +548,7 @@ function bildirimAyari() {
   return `<h3>Bildirimler</h3>${metin ? `<p class="soluk" style="margin-top:6px">${metin}</p>`
     : d === 'engelli' ? `<p class="soluk" style="margin-top:6px">Bildirim izni kapalı.</p><div class="dugmeler" style="margin-top:10px"><button class="d ikinci" data-is="izin-yardim">Nasıl açılır?</button></div>`
     : d === 'kapali' ? `<div class="dugmeler" style="margin-top:10px"><button class="d ikinci" data-is="bildirim-ac">${ik('zil')}Bu telefonda bildirimleri aç</button></div>`
-    : `<div class="secimler">${TERCIHLER.map(([k, ad]) => `<label class="secim"><span>${ad}</span><input type="checkbox" role="switch" data-tercih="${k}" ${D.bildirim.tercih[k] ? 'checked' : ''}></label>`).join('')}</div>
+    : `<div class="secimler">${TERCIHLER().map(([k, ad]) => `<label class="secim"><span>${ad}</span><input type="checkbox" role="switch" data-tercih="${k}" ${D.bildirim.tercih[k] ? 'checked' : ''}></label>`).join('')}</div>
        <button class="metin" data-is="bildirim-kapat">Bu telefonda bildirimleri kapat</button>`}`;
 }
 
@@ -439,17 +559,18 @@ function pencereAc(html) {
   pencere.innerHTML = `<button class="kapat yuvarlak" type="button" data-is="kapat" aria-label="Kapat">${ik('kapat')}</button><div class="pencere">${html}</div>`;
   if (!pencere.open) pencere.showModal();
   pencere.scrollTop = 0;
-  sohbetleriKur();
+  sohbetleriKur(); fotolariGetir();
 }
 const kayitBul = id => [D.haftanin, ...D.adaylar, ...D.izlenenler].find(x => x?.id === id);
 
 const uyari = (baslik, metin) => `<div class="uyari">${ik('bilgi')}<div><b>${baslik}</b><p>${metin}</p></div></div>`;
-const filmBilgisi = (imdb, f) => `<div class="kunyeli">${afis(imdb, filmAdi(f), 'medium')}<div>
+const filmBilgisi = (imdb, f) => `<div class="kunyeli">${afis(imdb, f, 'medium')}<div>
     ${f.trAd ? `<p><b>${esc(f.ad)}</b></p>` : ''}<p>${kunye(f)}</p>
     ${f.yonetmen ? `<p><span class="soluk">Yönetmen</span><br>${esc(f.yonetmen)}</p>` : ''}
+    ${f.yazar ? `<p><span class="soluk">Yazar</span><br>${esc(f.yazar)}</p>` : ''}
     ${f.oyuncular ? `<p><span class="soluk">Oyuncular</span><br>${esc(f.oyuncular)}</p>` : ''}
-    <p>${imdbLink(imdb, f)}</p></div></div>
-  ${f.ozet ? `<p class="ozet" lang="en">${esc(f.ozet)}</p>` : ''}`;
+    <p>${kaynakLink(imdb, f)}</p></div></div>
+  ${f.ozet ? `<p class="ozet" ${/^tt/.test(imdb) ? 'lang="en"' : ''}>${esc(f.ozet)}</p>` : ''}`;
 
 function detayAc(id) {
   const k = kayitBul(id); if (!k) return;
@@ -459,7 +580,7 @@ function detayAc(id) {
     <div class="dugmeler">${aday
       ? `<button class="d" data-is="oy" data-id="${k.id}">${k.oyum ? 'Oyumu geri al' : 'Oy ver'}</button>
          ${k.benimOnerim || D.ben.yonetici ? `<button class="d ikinci" data-is="geri-cek" data-id="${k.id}">${k.benimOnerim ? 'Önerimi geri çek' : 'Adaylıktan çıkar'}</button>` : ''}`
-      : `<button class="d" data-is="puan" data-id="${k.id}">${k.benim ? `Puanın ${k.benim.puan}, değiştir` : 'İzledim, puan ver'}</button>`}</div>
+      : `<button class="d" data-is="puan" data-id="${k.id}">${k.benim ? `Puanın ${k.benim.puan}, değiştir` : `${sz('İzledim', 'Bitirdim')}, puan ver`}</button>`}</div>
     ${!aday ? (k.puanlar ? `<div style="margin-top:28px">${puanListesi(k)}</div>` : '<p class="bilgi">Puanlar ve yorumlar, sen puan verince açılır.</p>') + (k === D.haftanin ? '' : sohbetKutusu(k.id, 'oyuk')) : ''}`);
 }
 
@@ -504,6 +625,37 @@ async function onerAc(id) {
         <div class="dugmeler"><button class="d">Bu filmi öner</button></div></form>`}`);
 }
 
+// Aramadan, linkten ya da elle gelen kitabın öneri penceresi
+let kitapAcilis = 0;
+async function kitapOnerAc(k) {
+  const elle = !k, n = ++kitapAcilis;
+  k = elle ? { id: '', ad: arama.sonuc?.length ? '' : arama.link ? '' : arama.q.trim(), yazar: '' } : { ...k };
+  onerilecek = k;
+  const ciz_ = () => {
+    const v = !elle && kitapVar(k), dolu = D.adaylar.filter(a => a.benimOnerim).length >= D.kulup.oneriSiniri;
+    const alanlar = `<label for="kAd">Kitabın adı</label><input id="kAd" required maxlength="200" autocomplete="off" value="${esc(k.ad)}">
+      <label for="kYazar">Yazarı</label><input id="kYazar" required maxlength="200" autocomplete="off" value="${esc(k.yazar)}">
+      <label class="d ikinci foto"><input id="kFoto" type="file" accept="image/*">${ik('foto')}<span>${k.kapak || k.kapakVeri ? 'Başka kapak fotoğrafı' : 'Kapağın fotoğrafını ekle'}</span></label>`;
+    pencereAc(`<h2 id="pencereBaslik">${elle ? 'Kitabı elle ekle' : esc(k.ad)}</h2>
+      ${elle ? '<div id="kOnizleme"></div>' : filmBilgisi(k.id, k)}
+      ${v && 'oyum' in v ? uyari('Bu kitap zaten aday', v.benimOnerim ? 'Sen önerdin.' : `${esc(v.oneren)} önerdi, oy verebilirsin.`) + `<div class="dugmeler"><button class="d" data-is="detay" data-id="${v.id}">Adayı gör</button></div>`
+      : v ? uyari('Bu kitap önerilemez', 'Kulüp bu kitabı daha önce seçti.')
+      : dolu ? uyari('Öneri hakkın dolu', 'Bu kitabı önermek için önce adaylardaki bir önerini geri çek.') + '<div class="dugmeler"><a class="d" href="#adaylar">Adaylara git</a></div>'
+      : `<form data-form="oner">${elle || !k.yazar ? alanlar : ''}
+          <label for="neden">Neden bu kitap? <small>(isteğe bağlı)</small></label><textarea id="neden" maxlength="280"></textarea>
+          ${elle || !k.yazar ? '' : `<details class="duzelt"><summary>Bilgi ya da kapak yanlışsa düzelt</summary>${alanlar}</details>`}
+          <div class="dugmeler"><button class="d">Bu kitabı öner</button></div></form>`}`);
+  };
+  ciz_();
+  if (elle || k.id.startsWith('k')) return;   // linkten gelenin açıklaması hazırdır
+  const ozet = await KITAP.ozetBul(k).catch(() => '');
+  // Pencere hâlâ açıksa yalnızca açıklama eklenir; yazılmakta olan metne dokunulmaz
+  if (n !== kitapAcilis || !pencere.open || onerilecek !== k) return;
+  k.ozet = ozet;
+  const eski = pencere.querySelector('.ozet');
+  if (ozet && eski) eski.textContent = ozet; else if (ozet) pencere.querySelector('.kunyeli')?.insertAdjacentHTML('afterend', `<p class="ozet">${esc(ozet)}</p>`);
+}
+
 const davetLinki = () => `${location.origin}${location.pathname}#davet=${D.kulup.davet}`;
 
 const sayac = (id, ad, n) => `<div><label id="${id}L">${ad}</label><div class="sayac" role="group" aria-labelledby="${id}L">
@@ -514,10 +666,12 @@ function profilAc() {
   pencereAc(`<h2 id="pencereBaslik">${esc(k.ad)}</h2>
     <h3>Davet kodu</h3>
     <div class="kod-satir"><span class="kod">${esc(k.davet)}</span><button class="d kucuk" data-is="davet">${ik('paylas')}Linki paylaş</button></div>
+    ${D.kurabilir ? `<h3>Kitap kulübü</h3><p class="soluk" style="margin-top:6px">Kendi davet linki, üyeleri ve kuralları olan ayrı bir kulüp açar. Film kulübündekiler kendiliğinden eklenmez, haberleri de olmaz.</p>
+      <div class="dugmeler" style="margin-top:10px"><button class="d ikinci" data-is="kitap-kur" data-onay="Açmak için yeniden dokun">${ik('kitap')}Kitap kulübünü aç</button></div>` : ''}
     ${bildirimAyari()}
     <h3>Görünüm</h3>
     <div class="ray" role="group" aria-label="Görünüm"><button type="button" data-is="tema" aria-label="Açık ya da koyu temaya geç">${ik('tema')}</button>
-      ${ZEMINLER.map(([id, ad]) => `<button type="button" data-is="zemin" data-z="${id}" title="${ad}" aria-label="Zemin: ${ad}"><i class="r-${id}"></i></button>`).join('')}</div>
+      ${ZEMINLER.map(([id, ad]) => `<button type="button" data-is="zemin" data-z="${id}" title="${ad()}" aria-label="Zemin: ${ad()}"><i class="r-${id}"></i></button>`).join('')}</div>
     <h3>${D.uyeler.length} üye</h3>
     <ul class="uyeler">${D.uyeler.map(u => {
       const kurucu = u.id === D.uyeler.find(x => x.yonetici)?.id, islem = y && u.id !== D.ben.id && !kurucu;
@@ -527,30 +681,33 @@ function profilAc() {
         <div class="islemler" hidden>${u.yonetici ? d('yonetici_al', 'Yöneticiliği kaldır', 'Kaldırılsın mı?') : d('yonetici_yap', 'Yönetici yap', 'Yönetici olsun mu?')}${d('pin_sifirla', 'PIN sıfırla', 'PIN sıfırlansın mı?')}${d('uye_cikar', 'Çıkar', 'Üye çıksın mı?', 1)}</div>` : ''}</li>`;
     }).join('')}</ul>
     <h3>Kurallar</h3>
-    <p class="soluk" style="margin-top:6px">Oylama her ${GUNLER[k.gun]} ${saatYaz(k.saat)}'${SAAT_EKI[k.saat]} biter. Herkesin ${k.oySiniri} oyu ve aynı anda ${k.oneriSiniri} önerisi olabilir. Eşitlikte, filmi en uzun süredir seçilmeyen üyenin önerisi kazanır. ${k.bekleme} oylamada seçilmeyen film listeden düşer.</p>
+    <p class="soluk" style="margin-top:6px">Oylama ${{ hafta: `her ${GUNLER[k.gun]}`, ay: `her ayın son ${GUN_IYELIK[k.gun]}` }[k.donem] || `iki haftada bir, ${GUNLER[k.gun]}`} ${saatYaz(k.saat)}'${SAAT_EKI[k.saat]} biter. Herkesin ${k.oySiniri} oyu ve aynı anda ${k.oneriSiniri} önerisi olabilir. Eşitlikte, ${sz('filmi', 'kitabı')} en uzun süredir seçilmeyen üyenin önerisi kazanır. ${k.bekleme} oylamada seçilmeyen ${sz('film', 'kitap')} listeden düşer.</p>
     ${y ? `<h3>Yönetim</h3><form data-form="ayar" style="margin-top:10px">
       <label for="aAd">Kulüp adı</label><input id="aAd" maxlength="40" value="${esc(k.ad)}">
+      <label for="aDonem">Yeni ${sz('film', 'kitap')} ne sıklıkta seçilsin?</label><select id="aDonem">${[['hafta', 'Her hafta'], ['iki_hafta', 'İki haftada bir'], ['ay', 'Her ay']].map(([v, ad]) => `<option value="${v}" ${v === k.donem ? 'selected' : ''}>${ad}</option>`).join('')}</select>
       <div class="ikili"><div><label for="aGun">Kapanış günü</label><select id="aGun">${[1, 2, 3, 4, 5, 6, 0].map(g => `<option value="${g}" ${g === k.gun ? 'selected' : ''}>${GUNLER[g]}</option>`).join('')}</select></div>
       <div><label for="aSaat">Saati</label><select id="aSaat">${Array.from({ length: 24 }, (_, s) => `<option value="${s}" ${s === k.saat ? 'selected' : ''}>${saatYaz(s)}</option>`).join('')}</select></div>
       ${sayac('aOy', 'Kişi başı oy', k.oySiniri)}${sayac('aOneri', 'Kişi başı öneri', k.oneriSiniri)}</div>
       <div class="dugmeler"><button class="d">Ayarları kaydet</button>
       <button type="button" class="d ikinci" data-is="yonet" data-islem="simdi_kapat" data-onay="Emin misin? Geri alınamaz">Oylamayı şimdi bitir</button>
       <button type="button" class="d ikinci" data-is="yonet" data-islem="davet_yenile" data-onay="Eski link çalışmaz olacak, yenile">Davet kodunu yenile</button></div></form>` : ''}
-    <div class="dugmeler"><button class="metin sil" data-is="cikis" data-onay="Çıkmak için yeniden dokun">Bu telefondan çıkış yap</button></div>`);
+    <h3>Başka kulüp</h3><p class="soluk" style="margin-top:6px">Elinde başka bir kulübün davet kodu varsa bu uygulamadan ona da girebilirsin.</p>
+    <div class="dugmeler" style="margin-top:10px"><button class="d ikinci" data-is="katil-ac">Davet koduyla katıl</button>
+    <button class="metin sil" data-is="cikis" data-onay="Çıkmak için yeniden dokun">${kulupler.length > 1 ? 'Bu telefonda bu kulüpten çık' : 'Bu telefondan çıkış yap'}</button></div>`);
   gorunumUygula();
 }
 
 // ---------- Görünüm ----------
 
-const ZEMINLER = [['tas', 'Taş'], ['kahve', 'Kahve'], ['gok', 'Günün saati'], ['afis', 'Haftanın afişi']];
+const ZEMINLER = [['tas', () => 'Taş'], ['kahve', () => 'Kahve'], ['gok', () => 'Günün saati'], ['afis', () => sz('Seçilen filmin afişi', 'Seçilen kitabın kapağı')]];
 const gorunum = () => { try { return JSON.parse(yazar.oku('fk_gorunum')) || {}; } catch { return {}; } };
 const koyuMu = g => g.tema === 'dark' || (g.tema !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
 const gokRenkleri = h => h >= 21 || h < 5 ? ['#0c1030', '#3a2a7a', '#14407a', '#5a2a6e', '#07091c'] : h < 8 ? ['#ffb49a', '#c8a6ff', '#8fc6ff', '#ffd8a8', '#e9b8c8']
   : h < 17 ? ['#5fb0ff', '#a6ecff', '#b7a0ff', '#ffd2e2', '#8fbff5'] : ['#6a45ff', '#d04fd8', '#ff7d98', '#2f6df2', '#7b4fe0'];
 function gorunumUygula() {
-  const g = gorunum(), r = document.documentElement, film = D?.haftanin?.imdb;
+  const g = gorunum(), r = document.documentElement, film = D?.haftanin && kapakUrl(D.haftanin.imdb, D.haftanin.film, 'medium');
   if (g.tema) r.dataset.theme = g.tema; else delete r.dataset.theme;
-  if (film) r.style.setProperty('--afis', `url("https://images.metahub.space/poster/medium/${film}/img")`); else r.style.removeProperty('--afis');
+  if (film) r.style.setProperty('--afis', `url("${film}")`); else r.style.removeProperty('--afis');
   const secili = ZEMINLER.some(([id]) => id === g.zemin) ? g.zemin : 'tas';
   const etkin = secili === 'afis' && !film ? 'tas' : secili;   // henüz haftanın filmi yoksa
   r.className = 'zemin-' + etkin;
@@ -565,22 +722,64 @@ function gorunumDegistir(yeni) {
 
 // ---------- Giriş ----------
 
-function girisCiz(hata = '') {
-  $('#alt').hidden = true; gorunumUygula();
-  const kod = decodeURIComponent((location.hash.match(/^#davet=(.+)/) || [])[1] || '') || yazar.oku('fk_davet') || '';
-  const eski = { ad: $('#gAd')?.value ?? '', kod: $('#gKod')?.value ?? kod };
-  icerik.innerHTML = `<div class="sayfa"><header class="kart bas"><span class="yuvarlak">${ik('bilet')}</span><div><h1>Film Kulübü</h1><p>Öner, oyla, izle, puanla</p></div></header>
-    <section class="kart"><form data-form="giris">
-      <label for="gKod">Davet kodu</label><input id="gKod" required autocapitalize="characters" autocomplete="off" value="${esc(eski.kod)}">
-      <label for="gAd">Adın</label><input id="gAd" required maxlength="24" autocomplete="nickname" value="${esc(eski.ad)}">
+const linkKodu = () => decodeURIComponent((location.hash.match(/^#davet=(.+)/) || [])[1] || '').trim().toUpperCase();
+const girisFormu = (kod, ad, dugme) => `<form data-form="giris">
+      <label for="gKod">Davet kodu</label><input id="gKod" required autocapitalize="characters" autocomplete="off" value="${esc(kod)}">
+      <label for="gAd">Adın</label><input id="gAd" required maxlength="24" autocomplete="nickname" value="${esc(ad)}">
       <label for="gPin">4 haneli PIN</label>
       <input id="gPin" required type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" aria-describedby="gPinNot">
       <p id="gPinNot" class="soluk kucuk-yazi" style="margin-top:8px">İlk girişte kendin belirle. Başka telefondan girerken aynısını yaz.</p>
-      ${hata ? `<p class="hata" role="alert">${esc(hata)}</p>` : ''}
-      <div class="dugmeler"><button class="d">Kulübe gir</button></div></form></section>
+      <p class="hata" role="alert" hidden></p>
+      <div class="dugmeler"><button class="d">${dugme}</button></div></form>`;
+
+function girisCiz() {
+  $('#alt').hidden = true; gorunumUygula(); kimlikUygula('film');
+  const kod = linkKodu() || yazar.oku('fk_davet') || '';
+  icerik.innerHTML = `<div class="sayfa"><header class="kart bas"><span class="yuvarlak" id="gSimge">${ik('bilet')}</span><div><h1 id="gBaslik">Film Kulübü</h1><p id="gAlt">Öner, oyla, izle, puanla</p></div></header>
+    <section class="kart">${girisFormu(kod, '', 'Kulübe gir')}</section>
     <details class="kart" style="padding-block:8px"><summary>Ana ekrana ekle</summary>
       <p class="soluk">iPhone: Safari'de Paylaş düğmesi, sonra Ana Ekrana Ekle. Ana ekrandan ilk açılışta aynı kod, ad ve PIN'le bir kez daha girersin.</p>
       <p class="soluk" style="margin:8px 0 12px">Android: Chrome menüsü, sonra Ana ekrana ekle.</p></details></div>`;
+  // Davet linki hangi kulübünse sayfa onun adını gösterir
+  if (kod) cagir('fk_davet', { p_davet: kod }).then(k => {
+    if (!k || !$('#gBaslik')) return;
+    $('#gBaslik').textContent = k.ad; kimlikUygula(k.tip, k.ad);
+    if (k.tip === 'kitap') { $('#gSimge').innerHTML = ik('kitap'); $('#gAlt').textContent = 'Öner, oyla, oku, puanla'; }
+  }).catch(() => {});
+}
+
+// Zaten bir kulüpteyken başka kulübe katılma
+function katilAc(kod = '') {
+  pencereAc(`<h2 id="pencereBaslik">Başka kulübe katıl</h2><p class="soluk" id="kAciklama" style="margin-top:8px">Her kulübün üyeliği ayrıdır. Katılınca iki kulüp arasında üstteki düğmeyle geçersin.</p>${girisFormu(kod, D?.ben.ad || '', 'Katıl')}`);
+  if (kod) cagir('fk_davet', { p_davet: kod }).then(k => { if (k && $('#kAciklama')) $('#pencereBaslik').textContent = `${k.ad} daveti`; }).catch(() => {});
+}
+// Davet linki: girilmiş bir kulübünse ona geçer, değilse katılma penceresi açar
+function davetiIsle(kod) {
+  if (!kod) return;
+  history.replaceState(null, '', location.pathname + '#hafta');
+  const k = kulupler.find(x => x.davet === kod);
+  if (!k) katilAc(kod); else if (k.id !== aktif) kulupSec(k.id);
+}
+async function kulubeGir(y, kod) {
+  const id = y.kulup ?? 1;
+  if (D) onbellek.set(aktif, D);
+  kulupler = [...kulupler.filter(k => k.id !== id), { id, tip: y.tip || 'film', ad: '', davet: kod, token: y.token }].sort((a, b) => a.id - b.id);
+  aktif = id; token = y.token; D = null; onbellek.delete(id); eslenen.delete(id); sonSayfa = '';
+  yazar.yaz(ozel('fk_bildirim_kapali'), null);
+  kulupleriYaz();
+  history.replaceState(null, '', location.pathname);
+  if (pencere.open) pencere.close();
+  await yenile();
+}
+
+// Ana ekrana eklenirken görünen ad ve simge: yalnızca kitap kulübünde olan telefonda kitap
+function kimlikUygula(tip, ad) {
+  const kitap = tip === 'kitap', ek = kitap ? 'kitap-' : '';
+  if ($('link[rel=manifest]').getAttribute('href') === (kitap ? 'kitap.webmanifest' : 'manifest.webmanifest')) return;
+  $('link[rel=manifest]').href = kitap ? 'kitap.webmanifest' : 'manifest.webmanifest';
+  $('meta[name=apple-mobile-web-app-title]').content = kitap ? ad || 'Kitap Kulübü' : 'Film Kulübü';
+  $('link[rel=apple-touch-icon]').href = `ikonlar/${ek}ikon-180.png`; $('link[rel=icon]').href = `ikonlar/${ek}ikon-192.png`;
+  document.title = kitap ? ad || 'Kitap Kulübü' : 'Film Kulübü';
 }
 
 // ---------- Yönlendirme ve olaylar ----------
@@ -593,7 +792,11 @@ function ciz() {
   if (!D) return;
   cizimBekliyor = false;
   const s = sayfa();
-  $('#alt').hidden = false; document.title = D.kulup.ad; gorunumUygula();
+  $('#alt').hidden = false; gorunumUygula();
+  kimlikUygula(kulupler.every(k => k.tip === 'kitap') ? 'kitap' : 'film', D.kulup.ad);
+  const adlar = ADLAR();
+  for (const a of document.querySelectorAll('#alt a')) a.lastElementChild.textContent = adlar[a.hash.slice(1)];
+  $('#alt use').setAttribute('href', sz('#i-bilet', '#i-kitap'));
   for (const a of document.querySelectorAll('#alt a')) a.hash === '#' + s ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
   // Yazarken arama kutusu yeniden çizilmesin
   if (s === 'oner' && s === sonSayfa && document.activeElement?.id === 'ara') { $('#sonuclar').innerHTML = sonucCiz(); return; }
@@ -602,20 +805,28 @@ function ciz() {
   icerik.innerHTML = SAYFALAR[s]();
   if (s !== sonSayfa) { scrollTo(0, 0); sonSayfa = s; }
   else if (anahtar) icerik.querySelector(anahtar)?.focus({ preventScroll: true });
+  document.title = D.kulup.ad;
   if (!pencere.open) sohbetleriKur();
-  okunmamisCiz();
+  okunmamisCiz(); gecisIsaretle(); fotolariGetir();
 }
 
 const ISLER = {
   kapat: () => pencere.close(),
   profil: profilAc,
   tema: () => gorunumDegistir({ tema: koyuMu(gorunum()) ? 'light' : 'dark' }),
-  zemin: d => { gorunumDegistir({ zemin: d.dataset.z }); if (d.dataset.z === 'afis' && !D.haftanin) bildir('Haftanın filmi seçilince zemin onun afişi olacak.'); },
+  zemin: d => { gorunumDegistir({ zemin: d.dataset.z }); if (d.dataset.z === 'afis' && !D.haftanin) bildir(`${secilenAdi()} seçilince zemin onun ${sz('afişi', 'kapağı')} olacak.`); },
   sayac(d) { const o = d.parentElement.querySelector('output'); o.value = Math.min(20, Math.max(1, +o.value + +d.dataset.n)); },
   detay: d => detayAc(d.dataset.id),
   puan: d => puanAc(d.dataset.id),
   sirala: d => { siralama = d.dataset.k; ciz(); },
   'oner-ac': d => onerAc(d.dataset.id),
+  'kitap-ac': d => kitapOnerAc(arama.sonuc[+d.dataset.n]),
+  'kitap-elle': () => kitapOnerAc(),
+  kulup: d => kulupSec(+d.dataset.id),
+  'katil-ac': () => katilAc(),
+  'kitap-kur': d => onayla(d, d.dataset.onay, () => dugmeyle(d, async () => {
+    await kulubeGir(await cagir('fk_kitap_kur', { p_token: token }), ''); bildir('Kitap kulübü açıldı. Davet linki profilinde.');
+  })),
   koltuk(d) {
     const n = +d.dataset.n, f = d.closest('form');
     f.dataset.puan = n;
@@ -629,12 +840,12 @@ const ISLER = {
     if (pencere.open) pencere.close();
   }),
   'geri-cek': d => onayla(d, 'Geri çekmek için yeniden dokun', () => dugmeyle(d, async () => {
-    await islem('fk_geri_cek', { p_oneri: d.dataset.id }); pencere.close(); bildir('Film adaylardan çıktı.');
+    await islem('fk_geri_cek', { p_oneri: d.dataset.id }); pencere.close(); bildir(sz('Film adaylardan çıktı.', 'Kitap adaylardan çıktı.'));
   })),
   yonet: d => onayla(d, d.dataset.onay, () => dugmeyle(d, async () => {
     const i = d.dataset.islem;
     await islem('fk_yonet', { p_islem: i, p_veri: d.dataset.uye ? { uye: d.dataset.uye } : {} });
-    if (i === 'simdi_kapat') { pencere.close(); location.hash = '#hafta'; bildir('Haftanın filmi belli oldu.'); return; }
+    if (i === 'simdi_kapat') { pencere.close(); location.hash = '#hafta'; bildir(`${secilenAdi()} belli oldu.`); return; }
     const y = pencere.scrollTop; profilAc(); pencere.scrollTop = y;
     bildir({ yonetici_yap: 'Yönetici yapıldı.', yonetici_al: 'Yöneticiliği kaldırıldı.', pin_sifirla: 'PIN sıfırlandı. İlk girişte yazacağı PIN yenisi olacak.', uye_cikar: 'Üye çıkarıldı.', davet_yenile: 'Davet kodu yenilendi.' }[i]);
   })),
@@ -668,16 +879,17 @@ const ISLER = {
   'mesaj-sil': d => onayla(d, d.dataset.onay, () => dugmeyle(d, async () => mesajAl(d.dataset.film, await cagir('fk_mesaj_sil', { p_token: token, p_mesaj: +d.dataset.id })))),
   'bildirim-ac': d => dugmeyle(d, async () => { if (!await bildirimAc()) return ciz(); ciz(); if (pencere.open) profilAc(); bildir('Bildirimler açıldı.'); }),
   'izin-yardim': izinYardimi,
-  'bildirim-kapat': d => dugmeyle(d, async () => { await bildirimKapat(); yazar.yaz('fk_bildirim_sonra', '1'); ciz(); profilAc(); bildir('Bu telefona bildirim gelmeyecek.'); }),
-  'bildirim-sonra': () => { yazar.yaz('fk_bildirim_sonra', '1'); ciz(); bildir('Profilinden istediğin zaman açabilirsin.'); },
+  'bildirim-kapat': d => dugmeyle(d, async () => { await bildirimKapat(); yazar.yaz(ozel('fk_bildirim_sonra'), '1'); ciz(); profilAc(); bildir('Bu telefona bildirim gelmeyecek.'); }),
+  'bildirim-sonra': () => { yazar.yaz(ozel('fk_bildirim_sonra'), '1'); ciz(); bildir('Profilinden istediğin zaman açabilirsin.'); },
   async davet() {
-    const url = davetLinki(), text = `${D.kulup.ad} seni bekliyor. Film öner, oyla, puanla:`;
+    const url = davetLinki(), text = `${D.kulup.ad} seni bekliyor. ${sz('Film', 'Kitap')} öner, oyla, puanla:`;
     if (navigator.share) { try { await navigator.share({ title: D.kulup.ad, text, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
     try { await navigator.clipboard.writeText(`${text} ${url}`); bildir('Davet linki kopyalandı.'); } catch { bildir(url); }
   },
   cikis: d => onayla(d, d.dataset.onay, async () => {
     const t = token;
     try { await bildirimKapat(); } catch { /* kayıt oturumla birlikte geçersiz kalır */ }
+    yazar.yaz(ozel('fk_bildirim_kapali'), null);
     oturumuKapat();
     try { await cagir('fk_cikis', { p_token: t }); } catch { /* telefon zaten çıkmış durumda */ }
   })
@@ -702,15 +914,22 @@ const FORMLAR = {
     s.spoiler = false; f.querySelector('.spoiler-d').setAttribute('aria-pressed', 'false');
     mesajAl(id, y, true);
   },
-  async giris() {
-    const kod = $('#gKod').value.trim(), y = await cagir('fk_katil', { p_davet: kod, p_ad: $('#gAd').value, p_pin: $('#gPin').value });
-    if (y.hata) return girisCiz(y.hata);
-    token = y.token; yazar.yaz('fk_token', token); yazar.yaz('fk_davet', kod);
-    history.replaceState(null, '', location.pathname); sonSayfa = '';
-    await yenile();
+  async giris(f) {
+    const al = a => f.querySelector(a).value, kod = al('#gKod').trim().toUpperCase(), h = f.querySelector('.hata'), ek = kulupler.length > 0;
+    h.hidden = true;
+    const y = await cagir('fk_katil', { p_davet: kod, p_ad: al('#gAd'), p_pin: al('#gPin') });
+    if (y.hata) { h.textContent = y.hata; h.hidden = false; return; }
+    yazar.yaz('fk_davet', kod);
+    await kulubeGir(y, kod);
+    if (ek) bildir(`${D.kulup.ad} eklendi. Üstteki düğmeyle geçiş yapabilirsin.`);
   },
   async oner() {
-    await islem('fk_oner', { p_film: { ...onerilecek, trAd: $('#trAd').value }, p_aciklama: $('#neden').value });
+    if (kitapMi()) {
+      const k = onerilecek, ad = $('#kAd').value.trim(), yazar_ = $('#kYazar').value.trim();
+      if (!ad || !yazar_) throw new Error('Kitabın adını ve yazarını yaz.');
+      const { id, g, ...bilgi } = k;
+      await islem('fk_oner', { p_film: { ...bilgi, ad, yazar: yazar_, imdb: id || await KITAP.kimlik(ad, yazar_) }, p_aciklama: $('#neden').value });
+    } else await islem('fk_oner', { p_film: { ...onerilecek, trAd: $('#trAd').value }, p_aciklama: $('#neden').value });
     pencere.close(); arama = { q: '', sonuc: null, hata: '' };
     location.hash = '#adaylar'; bildir('Önerin adaylara eklendi.');
   },
@@ -720,7 +939,7 @@ const FORMLAR = {
     bildir('Puanın kaydedildi.');
   },
   async ayar() {
-    const v = { ad: $('#aAd').value, oySiniri: +$('#aOy').value, oneriSiniri: +$('#aOneri').value };
+    const v = { ad: $('#aAd').value, ...($('#aDonem').value !== D.kulup.donem && { donem: $('#aDonem').value }), oySiniri: +$('#aOy').value, oneriSiniri: +$('#aOneri').value };
     const gun = +$('#aGun').value, saat = +$('#aSaat').value;
     if (gun !== D.kulup.gun || saat !== D.kulup.saat) Object.assign(v, { gun, saat });
     await islem('fk_yonet', { p_islem: 'ayar', p_veri: v });
@@ -747,6 +966,15 @@ document.addEventListener('mousedown', e => { if (e.target.closest('.gonder, .sp
 document.addEventListener('focusout', () => setTimeout(() => { if (cizimBekliyor && !document.activeElement?.dataset.mesaj) ciz(); }, 400));
 pencere.addEventListener('close', () => { if (D) sohbetleriKur(); });
 document.addEventListener('change', async e => {
+  if (e.target.id === 'kFoto') {
+    const d = e.target.files[0], k = onerilecek;
+    if (!d) return;
+    try { k.kapakVeri = await KITAP.kucult(d); } catch { return bildir('Bu fotoğraf okunamadı. Başka bir fotoğraf dene.'); }
+    const yeni = afis('k', { ad: $('#kAd').value, kapakVeri: k.kapakVeri }, 'medium'), eski = pencere.querySelector('.kunyeli .afis');
+    if (eski) eski.outerHTML = yeni; else $('#kOnizleme').innerHTML = `<div class="kunyeli">${yeni}<p class="soluk">Kapak hazır.</p></div>`;
+    e.target.parentElement.querySelector('span').textContent = 'Kapağı değiştir';
+    return;
+  }
   const k = e.target.dataset.tercih;
   if (!k) return;
   const kutu = e.target;
@@ -756,6 +984,7 @@ document.addEventListener('change', async e => {
 // Bildirime dokununca açık uygulama ilgili bölüme geçer
 navigator.serviceWorker?.addEventListener('message', e => {
   if (!SAYFALAR[e.data?.sayfa]) return;
+  if (e.data.kulup && e.data.kulup !== aktif) kulupSec(e.data.kulup);
   if (pencere.open) pencere.close();
   if (sayfa() !== e.data.sayfa) location.hash = '#' + e.data.sayfa;
   yenile().catch(() => {});
@@ -766,7 +995,13 @@ if ('Notification' in window) {
   navigator.permissions?.query({ name: 'notifications' }).then(p => { p.onchange = izinSonradanVerildi; }).catch(() => {});
   document.addEventListener('visibilitychange', () => { if (!document.hidden) izinSonradanVerildi(); });   // ayarlardan dönünce
 }
-addEventListener('hashchange', () => { if (pencere.open) pencere.close(); if (D) ciz(); else if (!token) girisCiz(); });
+addEventListener('hashchange', () => {
+  if (pencere.open) pencere.close();
+  if (!token) return girisCiz();
+  if (!D) return;
+  if (linkKodu()) return davetiIsle(linkKodu());
+  ciz();
+});
 
 // Yeni sürüm yayınlandıysa sayfayı yeniler; yarım kalmış yazı varsa bekler.
 async function surumDenetle() {
@@ -781,7 +1016,7 @@ async function surumDenetle() {
 document.addEventListener('visibilitychange', surumDenetle);
 setInterval(surumDenetle, 300000);
 
-const sessizYenile = () => { if (!document.hidden) yenile().catch(() => {}); };
+const sessizYenile = () => { if (!document.hidden) yenile().then(digerleriYenile).catch(() => {}); };
 document.addEventListener('visibilitychange', sessizYenile);
 setInterval(sessizYenile, 60000);
 setInterval(sohbetYenile, 6000);
@@ -795,12 +1030,19 @@ async function basla() {
   if (!window.AYAR?.supabaseAdresi || !AYAR.supabaseAnahtari) {
     icerik.innerHTML = '<p class="bekle">Kurulum tamamlanmadı: ayar.js dosyasına Supabase adresini ve anahtarını yazın.</p>'; return;
   }
+  if (location.search) history.replaceState(null, '', location.pathname + location.hash);
   if (!token) return girisCiz();
-  try { await yenile(); }
+  const kod = linkKodu();
+  await baslaKulup();
+  if (D) davetiIsle(kod);
+}
+async function baslaKulup() {
+  const t = token;
+  try { await yenile(); digerleriYenile(); }
   catch (e) {
-    if (!token) return;
+    if (t !== token || D) return;
     icerik.innerHTML = `<div class="sayfa" style="padding-top:30vh"><section class="kart"><p>${esc(e.message)}</p><div class="dugmeler"><button class="d" id="tekrar">Yeniden dene</button></div></section></div>`;
-    $('#tekrar').onclick = basla;
+    $('#tekrar').onclick = baslaKulup;
   }
 }
 basla();

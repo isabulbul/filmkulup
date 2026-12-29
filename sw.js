@@ -20,19 +20,19 @@ self.addEventListener('push', e => {
   e.waitUntil(self.registration.showNotification(v.baslik || 'Film Kulübü', {
     body: v.govde || 'Yeni bir gelişme var.',
     icon: 'ikonlar/ikon-192.png',
-    tag: v.tur || 'genel',          // aynı türden eski bildirimin yerine geçer, birikmez
+    tag: (v.tur || 'genel') + (v.kulup > 1 ? '-' + v.kulup : ''),          // aynı türden eski bildirimin yerine geçer, birikmez
     renotify: true,
-    data: { sayfa: v.sayfa || 'hafta' }
+    data: { sayfa: v.sayfa || 'hafta', kulup: v.kulup }
   }));
 });
 
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  const sayfa = e.notification.data?.sayfa || 'hafta';
+  const { sayfa = 'hafta', kulup } = e.notification.data || {};
   e.waitUntil((async () => {
     const acik = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const p = acik.find(c => c.url.startsWith(self.registration.scope));
-    if (p) { await p.focus(); p.postMessage({ sayfa }); return; }
-    await self.clients.openWindow(self.registration.scope + '#' + sayfa);
+    if (p) { await p.focus(); p.postMessage({ sayfa, kulup }); return; }
+    await self.clients.openWindow(self.registration.scope + (kulup > 1 ? '?k=' + kulup : '') + '#' + sayfa);
   })());
 });

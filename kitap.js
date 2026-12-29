@@ -20,10 +20,15 @@ window.KITAP = (() => {
     let ad = adlar?.[0] || '';
     if (ad && !latin(ad)) ad = YAZARLAR[ad.split(' ').pop()] || digerleri?.find(x => latin(x) && !x.includes(',') && /^\p{Lu}\p{Ll}+ .*\p{Ll}$/u.test(x)) || ad;
     const m = ad.match(/^([^,]+),\s*([^,]+)$/);
-    return m ? `${m[2]} ${m[1]}` : ad;
+    return bicim(m ? `${m[2]} ${m[1]}` : ad);
   }
-  const temizAd = s => String(s ?? '').replace(/\s+/g, ' ').replace(/\s*[.:/]+\s*$/, '').trim();
-  const bozuk = s => /\ufffd|ï¿½/.test(s);
+  // TAMAMI BÜYÜK yazılmış adlar düzeltilir
+  const bicim = s => s.length > 3 && s === s.toLocaleUpperCase('tr') && s !== s.toLocaleLowerCase('tr')
+    ? s.toLocaleLowerCase('tr').replace(/(^|[\s(-])(\p{L})/gu, (_, a, h) => a + h.toLocaleUpperCase('tr')) : s;
+  const temizAd = s => bicim(String(s ?? '').replace(/\s+/g, ' ').replace(/\s*[.:/]+\s*$/, '').trim());
+  const bozuk = s => /[\ufffd♯]|ï¿½/.test(s);
+  // "Atilgan" ile "Atılgan" arasında Türkçe harfli olan seçilir
+  const harfli = (a, b) => { const n = x => (x.match(/[ğüşıöçİĞÜŞÖÇâîû]/g) || []).length * 10 + (x.match(/(^|\s)\p{Lu}/gu) || []).length; return n(b) > n(a) ? b : a; };
   const json = async (adres, sinyal, sure = 9000) => {
     const y = await fetch(adres, { signal: AbortSignal.any ? AbortSignal.any([sinyal, AbortSignal.timeout(sure)].filter(Boolean)) : sinyal });
     if (!y.ok) throw new Error(y.status);
@@ -45,17 +50,19 @@ window.KITAP = (() => {
   function googleKitap(e) {
     const id = g1(e, 'dc$identifier'), resim = e.link?.find(l => l.rel.endsWith('/thumbnail'));
     return { id: 'g' + id[0], g: id[0], ad: temizAd(e.title?.$t || g1(e, 'dc$title')[0]), yazar: yazarAdi(g1(e, 'dc$creator')), yil: (g1(e, 'dc$date')[0] || '').slice(0, 4),
-      sayfa: g1(e, 'dc$format').join(' ').match(/(\d+) pages/)?.[1] || '', isbn: id.find(x => /^ISBN:97[89]\d{10}$/.test(x))?.slice(5) || '', yayinevi: g1(e, 'dc$publisher')[0] || '',
+      sayfa: g1(e, 'dc$format').join(' ').match(/([1-9]\d*) pages/)?.[1] || '', isbn: id.find(x => /^ISBN:97[89]\d{10}$/.test(x))?.slice(5) || '', yayinevi: g1(e, 'dc$publisher')[0] || '',
       kapak: resim ? `https://books.google.com/books/content?id=${id[0]}&printsec=frontcover&img=1&zoom=1` : '', ozet: g1(e, 'dc$description')[0] || '' };
   }
   async function googleAra(q, sinyal, n = 15) {
-    const { feed } = await json(`${GOOGLE}?q=${encodeURIComponent(q)}&alt=json&max-results=${n}`, sinyal, 3500);
+    const { feed } = await json(`${GOOGLE}?q=${encodeURIComponent(q)}&alt=json&max-results=${n}`, sinyal, 2500);
     // Google içinde geçen metinleri de getirir; adında ya da yazarında aranan sözcükler olmayanlar elenir
     const s = sade(q).split(' ').filter(x => x.length > 1);
     return (feed.entry || []).map(googleKitap).filter(k => /^[\w-]{6,20}$/.test(k.g) && k.yazar && s.every(x => sade(`${k.ad} ${k.yazar}`).includes(x)));
   }
 
+  const onceki = new Map();
   async function ara(q, sinyal) {
+    if (onceki.has(sade(q))) return onceki.get(sade(q));
     const [o, g] = await Promise.allSettled([olAra(q, sinyal), googleAra(q, sinyal)]);
     if (sinyal?.aborted) throw new DOMException('', 'AbortError');
     if (o.status === 'rejected' && g.status === 'rejected') throw new Error('kaynak');
@@ -67,11 +74,13 @@ window.KITAP = (() => {
       // Kapaklı kayıt öne geçer, eksik alanlar ötekinden tamamlanır
       const [iyi, diger] = !v.kapak && k.kapak ? [k, v] : [v, k];
       const b = { ...diger, ...Object.fromEntries(Object.entries(iyi).filter(([, x]) => x)) };
-      b.g = iyi.g || diger.g; hepsi.set(a, b);
+      b.g = iyi.g || diger.g; b.ad = harfli(iyi.ad, diger.ad); b.yazar = harfli(iyi.yazar, diger.yazar); hepsi.set(a, b);
     }
     const hedef = sade(q), s = hedef.split(' ');
     const puan = k => { const a = sade(k.ad); return (a === hedef || `${a} ${sade(k.yazar)}`.startsWith(hedef) && a.length > 2 && hedef.startsWith(a) ? 0 : a.startsWith(hedef) ? 1 : s.every(x => `${a} ${sade(k.yazar)}`.includes(x)) ? 2 : 4) + (k.kapak ? 0 : 1.5); };
-    return [...hepsi.values()].map((k, i) => ({ k, p: puan(k), i })).sort((a, b) => a.p - b.p || a.i - b.i).slice(0, 24).map(x => x.k);
+    const sonuc = [...hepsi.values()].map((k, i) => ({ k, p: puan(k), i })).sort((a, b) => a.p - b.p || a.i - b.i).slice(0, 24).map(x => x.k);
+    if (o.value && g.value) onceki.set(hedef, sonuc);
+    return sonuc;
   }
 
   const turkce = s => /[ğışİŞĞ]/.test(s) || / (ve|bir|için) /.test(s);

@@ -332,3 +332,16 @@ dialog #bildirim { bottom: calc(var(--alt-bosluk) + 24px); }
 }
 @media (prefers-reduced-transparency: reduce) { .kart, #alt, dialog { -webkit-backdrop-filter: none; backdrop-filter: none; background: light-dark(#f4f0ea, #2a1f19); } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
+
+/* Kulüp geçişi ve kitap */
+.gecis { margin-bottom: -4px; }
+.gecis button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; position: relative; }
+.gecis .ik { width: 18px; height: 18px; }
+.gecis button.yeni::after { content: ""; position: absolute; top: 8px; right: calc(50% - 44px); width: 9px; height: 9px; border-radius: 50%; background: var(--kehribar); box-shadow: 0 0 0 2px var(--cam-guclu); }
+.ozet { white-space: pre-line; }
+.foto { position: relative; margin-top: 16px; cursor: pointer; }
+.foto input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.foto:focus-within { outline: 3px solid var(--odak); outline-offset: 2px; }
+.duzelt { margin-top: 12px; }
+#sonuclar { display: grid; gap: 16px; }
+.izgara button { overflow-wrap: anywhere; }

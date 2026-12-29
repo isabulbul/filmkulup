@@ -37,3 +37,11 @@ Başka bir Supabase projesi kullanıyorsanız `kurulum.sql` içindeki `islev_adr
 - Kodda değişiklik yayınlamadan önce `./surum.sh` çalıştırın; açık uygulamalar yeni sürümü buradan anlar.
 - iPhone'da bildirim, yalnızca ana ekrana eklenen uygulamada ve iOS 16.4 veya üstünde çalışır.
 - `kurulum.sql` yeniden çalıştırılırsa veri silinmez.
+
+## Kitap kulübü
+
+Aynı uygulamada ikinci bir kulüp olarak çalışır; üyeleri, davet kodu, yöneticileri ve kuralları ayrıdır. Film kulübünün kurucusu profilindeki **Kitap kulübünü aç** düğmesiyle açar, sonra davet linkini kitap tarafındaki profilinden paylaşır.
+
+- Arama: Open Library ve Google Kitaplar (`kitap.js`), anahtar gerekmez.
+- Linkle ekleme: 1000Kitap, Goodreads ve idefix sayfalarını `bildirim` işlevi okur. Bu yüzden `bildirim/index.ts` değiştiğinde Supabase'deki işlev de güncellenmelidir.
+- Elle eklenen kapak fotoğrafları `kulup.kapaklar` tablosunda durur.
