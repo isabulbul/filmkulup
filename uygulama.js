@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261229091307';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261229100859';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -140,7 +140,9 @@ const kapakUrl = (id, f, boy) => /^tt/.test(id) ? `https://images.metahub.space/
   : f.kapak === 'foto' ? fotolar.get(id) || '' : f.kapakVeri || (boy === 'medium' ? f.kapak?.replace(/-M\.jpg$/, '-L.jpg') : f.kapak) || '';
 const afis = (id, f, boy = 'small') => {
   const u = kapakUrl(id, f, boy), bekleyen = f.kapak === 'foto' && !u;
-  return `<span class="afis"><span>${esc(filmAdi(f))}</span>${u ? `<img src="${esc(u)}" alt="" loading="lazy" decoding="async">` : bekleyen ? `<i data-foto="${esc(id)}"></i>` : ''}</span>`;
+  // Büyük kapak geç gelebilir; o gelene kadar küçüğü görünür
+  const once = u.endsWith('-L.jpg') ? ` style="background:url('${esc(f.kapak)}') center/cover"` : '';
+  return `<span class="afis"><span>${esc(filmAdi(f))}</span>${u ? `<img src="${esc(u)}"${once} alt="" loading="lazy" decoding="async">` : bekleyen ? `<i data-foto="${esc(id)}"></i>` : ''}</span>`;
 };
 async function fotolariGetir() {
   for (const id of new Set([...document.querySelectorAll('[data-foto]')].map(x => x.dataset.foto))) {
@@ -338,8 +340,16 @@ async function genisAra() {
   try {
     const { kitaplar } = await sunucuIsi({ ara: bu.q.trim() }, c?.signal);
     if (!kitaplar) throw 0;
-    const eski = bu.sonuc || [], var_ = new Set(eski.map(k => KITAP.anahtar(k.ad, k.yazar))), yeni = [];
-    for (const k of kitaplar) { const a = KITAP.anahtar(k.ad, k.yazar); if (!var_.has(a)) { var_.add(a); yeni.push({ ...k, id: await KITAP.kimlik(k.ad, k.yazar) }); } }
+    const eski = [...bu.sonuc || []], yeni = [];
+    const ayni = (a, b) => KITAP.anahtar(a.ad, a.yazar) === KITAP.anahtar(b.ad, b.yazar) || !!a.isbn && a.isbn === b.isbn;
+    for (const k of kitaplar) {
+      if (yeni.some(x => ayni(x, k))) continue;
+      const n = eski.findIndex(x => ayni(x, k)), v = eski[n];
+      // Listede kapağıyla duran kitap yerinde kalır; kapaksız olan bulunanla tamamlanıp öne alınır
+      if (v?.kapak || v && !k.kapak) continue;
+      if (v) eski.splice(n, 1);
+      yeni.push({ ...v, ...Object.fromEntries(Object.entries(k).filter(([, x]) => x)), id: await KITAP.kimlik(k.ad, k.yazar) });
+    }
     if (yeni.length || !bu.hata) { bu.sonuc = [...yeni, ...eski]; bu.hata = ''; }
     bu.genis = yeni.length ? 'bitti' : 'bos';
   } catch { if (c?.signal.aborted) return; bu.genis = 'hata'; }
@@ -1019,7 +1029,11 @@ navigator.serviceWorker?.addEventListener('message', e => {
   if (sayfa() !== e.data.sayfa) location.hash = '#' + e.data.sayfa;
   yenile().catch(() => {});
 });
-document.addEventListener('error', e => { if (e.target.tagName === 'IMG') e.target.remove(); }, true);
+document.addEventListener('error', e => {
+  const r = e.target;
+  if (r.tagName !== 'IMG') return;
+  if (/-L\.jpg$/.test(r.src)) r.src = r.src.replace(/-L\.jpg$/, '-M.jpg'); else r.remove();
+}, true);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', gorunumUygula);
 if ('Notification' in window) {
   navigator.permissions?.query({ name: 'notifications' }).then(p => { p.onchange = izinSonradanVerildi; }).catch(() => {});

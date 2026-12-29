@@ -66,10 +66,11 @@ window.KITAP = (() => {
     const [o, g] = await Promise.allSettled([olAra(q, sinyal), googleAra(q, sinyal)]);
     if (sinyal?.aborted) throw new DOMException('', 'AbortError');
     if (o.status === 'rejected' && g.status === 'rejected') throw new Error('kaynak');
-    const hepsi = new Map();
+    const hepsi = new Map(), isbnler = new Map();   // kataloglar aynı baskının adını farklı yazabilir; ISBN'i aynıysa tek kitaptır
     for (const k of [...(o.value || []), ...(g.value || [])]) {
       if (!k.ad || !k.yazar || bozuk(k.ad + k.yazar)) continue;
-      const a = anahtar(k.ad, k.yazar), v = hepsi.get(a);
+      const ad_ = anahtar(k.ad, k.yazar), a = hepsi.has(ad_) ? ad_ : isbnler.get(k.isbn) || ad_, v = hepsi.get(a);
+      if (k.isbn) isbnler.set(k.isbn, a);
       if (!v) { hepsi.set(a, k); continue; }
       // Kapaklı kayıt öne geçer, eksik alanlar ötekinden tamamlanır
       const [iyi, diger] = !v.kapak && k.kapak ? [k, v] : [v, k];
