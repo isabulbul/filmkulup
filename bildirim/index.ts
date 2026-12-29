@@ -260,20 +260,23 @@ function kitapSec(f: { ad: string; isbn?: string }, soyad: string, kitaplar: Kit
   return (l.find((x) => f.isbn && x.k.isbn === f.isbn) ?? sira.flatMap((n) => [l.find((x) => x.no === n && x.ad === h.ad), l.find((x) => x.no === n)]).find(Boolean))?.k;
 }
 const kapakli = (k: Kitap) => /^https:\/\/(?:[a-z0-9-]+\.)?1k-cdn\.com\/[^\s"'<>()\\]+$/.test(k.kapak);
-const ozetli = (k: Kitap) => k.ozet.length > 30;
+const turkce = (s: string) => /[ğışİŞĞ]/.test(s) || / (ve|bir|için) /.test(s);
+const ozetli = (k: Kitap) => k.ozet.length > 30 && turkce(k.ozet);
 
 // Kitabın eksik kapağı ve açıklaması. Kitap üyenin kulübünde önerilmişse ad ve yazar kayıttan alınır, bulunanlar kayda
-// da yazılır; böylece bir kez aranır ve herkeste görünür. Kayıtta var olana dokunulmaz.
+// da yazılır; böylece bir kez aranır ve herkeste görünür. Kayıtta olan değişmez; yalnızca Türkçe olmayan açıklamanın
+// yerini Türkçesi alır.
 async function kapakIsi(b: { kapak: { id?: string; ad?: string; yazar?: string; isbn?: string }; token: string }) {
   if (!await uyeMi(b.token)) return yanit(OTURUM);
   const id = String(b.kapak.id ?? '');
   const [kayit] = await sql`select f.bilgi from kulup.filmler f where f.imdb_id = ${id} and f.imdb_id !~ '^tt'
     and exists (select 1 from kulup.oneriler o where o.imdb_id = f.imdb_id and o.kulup = (select u.kulup from kulup.uye_bul(${String(b.token)}) u))`;
   const f = kayit?.bilgi ?? b.kapak;
-  let kapak = String(f.kapak ?? ''), ozet = String(f.ozet ?? '');
+  const eski = String(f.ozet ?? '');
+  let kapak = String(f.kapak ?? ''), ozet = turkce(eski) ? eski : '';
   if (kapak && ozet) return yanit({ kapak, ozet });
   const ad = sade(f.ad), yazar = String(f.yazar ?? '').split(',')[0].trim(), soyad = sade(yazar).split(' ').pop();
-  if (ad.length < 2 || !soyad) return yanit({ kapak, ozet });
+  if (ad.length < 2 || !soyad) return yanit({ kapak, ozet: eski });
   // Goodreads'ten kapak alınmadığı için yalnızca 1000Kitap aranır
   const bul = (ek = '') => binKitapAra(`${String(f.ad).slice(0, 80)}${ek} ${yazar.slice(0, 40)}`, 8);
   const tamamla = (l: Kitap[]) => {
@@ -289,8 +292,8 @@ async function kapakIsi(b: { kapak: { id?: string; ad?: string; yazar?: string; 
     console.error('kapak', String(e));
     return yanit({ hata: 'Geniş arama şu an yanıt vermiyor.' });
   }
-  if (kayit) await sql`update kulup.filmler set bilgi = jsonb_strip_nulls(jsonb_build_object('kapak', nullif(${kapak}::text, ''), 'ozet', nullif(${ozet}::text, ''))) || bilgi where imdb_id = ${id}`;
-  return yanit({ kapak, ozet });
+  if (kayit) await sql`update kulup.filmler set bilgi = jsonb_strip_nulls(jsonb_build_object('kapak', nullif(${kapak}::text, ''))) || bilgi || jsonb_strip_nulls(jsonb_build_object('ozet', nullif(${ozet}::text, ''))) where imdb_id = ${id}`;
+  return yanit({ kapak, ozet: ozet || eski });
 }
 
 Deno.serve(async (istek) => {

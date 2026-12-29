@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261229142619';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261229143503';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -149,14 +149,15 @@ const afis = (id, f, boy = 'small') => {
   return `<span class="afis"><span>${esc(filmAdi(f))}</span>${u ? `<img src="${esc(u)}"${once} alt="" loading="lazy" decoding="async">` : bekleyen ? `<i data-foto="${esc(id)}"></i>` : aranacak ? `<i data-bul="${esc(id)}"></i>` : ''}</span>`;
 };
 
-// Kataloglarda kapağı ya da açıklaması olmayan kitabın eksiğini sunucu geniş aramayla bulur; önceden önerilmişse kaydına da yazar.
+// Kataloglarda kapağı ya da Türkçe açıklaması olmayan kitabın eksiğini sunucu geniş aramayla bulur; önceden önerilmişse kaydına da yazar.
 // Bulunamayan bir hafta sonra yeniden aranır, böylece aylık arama hakkı boşa harcanmaz.
 let eksikler_; const eksikler = () => { try { return eksikler_ ??= JSON.parse(yazar.oku('fk_eksikler')) || {}; } catch { return eksikler_ = {}; } };
 const bulunanKapak = id => eksikler()[id]?.k || '';
+const ozetTamam = f => !!f.ozet && KITAP.turkce(f.ozet);
 const araniyor = new Map();
 function eksikBul(id, f) {
   const v = eksikler()[id];
-  if (v && ((f.kapak || v.k) && (f.ozet || v.o) || Date.now() - v.t < 7 * 864e5)) return Promise.resolve(v);
+  if (v && ((f.kapak || v.k) && (ozetTamam(f) || v.o && KITAP.turkce(v.o)) || Date.now() - v.t < 7 * 864e5)) return Promise.resolve(v);
   if (!araniyor.has(id)) araniyor.set(id, (async () => {
     try {
       const { kapak, ozet } = await sunucuIsi({ kapak: { id, ad: f.ad, yazar: f.yazar, isbn: f.isbn } });
@@ -657,7 +658,7 @@ function detayAc(id) {
          ${k.benimOnerim || D.ben.yonetici ? `<button class="d ikinci" data-is="geri-cek" data-id="${k.id}">${k.benimOnerim ? 'Önerimi geri çek' : 'Adaylıktan çıkar'}</button>` : ''}`
       : `<button class="d" data-is="puan" data-id="${k.id}">${k.benim ? `Puanın ${k.benim.puan}, değiştir` : `${sz('İzledim', 'Bitirdim')}, puan ver`}</button>`}</div>
     ${!aday ? (k.puanlar ? `<div style="margin-top:28px">${puanListesi(k)}</div>` : '<p class="bilgi">Puanlar ve yorumlar, sen puan verince açılır.</p>') + (k === D.haftanin ? '' : sohbetKutusu(k.id, 'oyuk')) : ''}`);
-  if (!k.film.ozet && k.film.yazar) eksikBul(k.imdb, k.film).then(({ o }) => { if (pencere.open && pencere.querySelector(`.d[data-id="${id}"]`)) ozetGoster(o); });
+  if (k.film.yazar && !ozetTamam(k.film)) eksikBul(k.imdb, k.film).then(({ o }) => { if (pencere.open && pencere.querySelector(`.d[data-id="${id}"]`)) ozetGoster(o); });
 }
 
 function puanAc(id) {
@@ -726,18 +727,19 @@ async function kitapOnerAc(k) {
   // Pencere hâlâ açıksa yalnızca eksikler eklenir; yazılmakta olan metne dokunulmaz
   const acik = () => n === kitapAcilis && pencere.open && onerilecek === k;
   if (elle) return;
-  // Kapak yoksa ya da kataloglarda açıklama çıkmazsa geniş aramaya bakılır; bulunanlar öneriyle birlikte kaydedilir
+  // Kapak yoksa ya da kataloglarda Türkçe açıklama çıkmazsa geniş aramaya bakılır; bulunanlar öneriyle birlikte kaydedilir
   const eksik = !!$('#neden') && !!k.yazar, tamamla = async () => {
     const { k: u, o } = await eksikBul(k.id, k);
     if (!acik()) return;
     if (u && !k.kapak && !k.kapakVeri) { k.kapak = u; kapakGoster(k.id, u); }
-    if (o && !k.ozet) { k.ozet = o; ozetGoster(o); }
+    if (o && !ozetTamam(k)) { k.ozet = o; ozetGoster(o); }
   };
   if (eksik && !k.kapak) tamamla();
-  if (k.id.startsWith('k') && k.ozet) return;   // açıklaması zaten gelmiş
+  if (k.id.startsWith('k') && ozetTamam(k)) return;   // açıklaması zaten gelmiş
   const ozet = await KITAP.ozetBul(k).catch(() => '');
   if (!acik()) return;
-  if (ozet) { k.ozet = ozet; ozetGoster(ozet); } else if (eksik && !k.ozet) tamamla();
+  if (ozet && !ozetTamam(k)) { k.ozet = ozet; ozetGoster(ozet); }
+  if (eksik && !ozetTamam(k)) tamamla();
 }
 
 const davetLinki = () => `${location.origin}${location.pathname}#davet=${D.kulup.davet}`;

@@ -109,5 +109,5 @@ window.KITAP = (() => {
     throw new Error('boyut');
   }
 
-  return { ara, ozetBul, kucult, kimlik, anahtar, sade };
+  return { ara, ozetBul, turkce, kucult, kimlik, anahtar, sade };
 })();
