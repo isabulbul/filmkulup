@@ -252,39 +252,45 @@ function ciltAyir(ad: string) {
   return { no: takim ? 'takim' : m ? String(+(m[1] ?? m[2] ?? m[3])) : '', ad: a.replace(m?.[0] ?? /$^/, ' ').replace(/\b(cilt|takim|set|kutulu)\b/g, ' ').replace(/\s+/g, ' ').trim() };
 }
 // Aynı yazarın aynı kitabı; ISBN'i tutan, sonra adı ve cildi tam uyan, cilt yazılmamışsa 1. cilt, o da yoksa takım (takım görselleri çoğu kez kutu ya da sırt fotoğrafıdır)
-function kapakSec(f: { ad: string; isbn?: string }, soyad: string, kitaplar: Kitap[]) {
+function kitapSec(f: { ad: string; isbn?: string }, soyad: string, kitaplar: Kitap[], uygun: (k: Kitap) => boolean) {
   const h = ciltAyir(f.ad);
-  const l = kitaplar.filter((k) => /^https:\/\/(?:[a-z0-9-]+\.)?1k-cdn\.com\/[^\s"'<>()\\]+$/.test(k.kapak) && sade(k.yazar).split(' ').includes(soyad)).map((k) => ({ k, ...ciltAyir(k.ad) }))
+  const l = kitaplar.filter((k) => uygun(k) && sade(k.yazar).split(' ').includes(soyad)).map((k) => ({ k, ...ciltAyir(k.ad) }))
     .filter((x) => x.ad === h.ad || x.ad.startsWith(h.ad + ' ') || h.ad.startsWith(x.ad + ' '));
   const sira = h.no ? [h.no] : ['', '1', 'takim'];
-  return (l.find((x) => f.isbn && x.k.isbn === f.isbn) ?? sira.flatMap((n) => [l.find((x) => x.no === n && x.ad === h.ad), l.find((x) => x.no === n)]).find(Boolean))?.k.kapak ?? '';
+  return (l.find((x) => f.isbn && x.k.isbn === f.isbn) ?? sira.flatMap((n) => [l.find((x) => x.no === n && x.ad === h.ad), l.find((x) => x.no === n)]).find(Boolean))?.k;
 }
+const kapakli = (k: Kitap) => /^https:\/\/(?:[a-z0-9-]+\.)?1k-cdn\.com\/[^\s"'<>()\\]+$/.test(k.kapak);
+const ozetli = (k: Kitap) => k.ozet.length > 30;
 
-// Kapaksız kitabın kapağı. Kitap üyenin kulübünde önerilmişse ad ve yazar kayıttan alınır, bulunan kapak kayda da
-// yazılır; böylece bir kez aranır ve herkeste görünür. Var olan kapağa dokunulmaz.
+// Kitabın eksik kapağı ve açıklaması. Kitap üyenin kulübünde önerilmişse ad ve yazar kayıttan alınır, bulunanlar kayda
+// da yazılır; böylece bir kez aranır ve herkeste görünür. Kayıtta var olana dokunulmaz.
 async function kapakIsi(b: { kapak: { id?: string; ad?: string; yazar?: string; isbn?: string }; token: string }) {
   if (!await uyeMi(b.token)) return yanit(OTURUM);
   const id = String(b.kapak.id ?? '');
   const [kayit] = await sql`select f.bilgi from kulup.filmler f where f.imdb_id = ${id} and f.imdb_id !~ '^tt'
     and exists (select 1 from kulup.oneriler o where o.imdb_id = f.imdb_id and o.kulup = (select u.kulup from kulup.uye_bul(${String(b.token)}) u))`;
   const f = kayit?.bilgi ?? b.kapak;
-  if (f.kapak) return yanit({ kapak: f.kapak === 'foto' ? '' : f.kapak });
+  let kapak = String(f.kapak ?? ''), ozet = String(f.ozet ?? '');
+  if (kapak && ozet) return yanit({ kapak, ozet });
   const ad = sade(f.ad), yazar = String(f.yazar ?? '').split(',')[0].trim(), soyad = sade(yazar).split(' ').pop();
-  if (ad.length < 2 || !soyad) return yanit({ kapak: '' });
+  if (ad.length < 2 || !soyad) return yanit({ kapak, ozet });
   // Goodreads'ten kapak alınmadığı için yalnızca 1000Kitap aranır
   const bul = (ek = '') => binKitapAra(`${String(f.ad).slice(0, 80)}${ek} ${yazar.slice(0, 40)}`, 8);
-  let kapak = '';
+  const tamamla = (l: Kitap[]) => {
+    kapak ||= kitapSec(f, soyad, l, kapakli)?.kapak ?? '';
+    ozet ||= kitapSec(f, soyad, l, ozetli)?.ozet ?? '';
+  };
   try {
     const kitaplar = await bul();
-    kapak = kapakSec(f, soyad, kitaplar);
+    tamamla(kitaplar);
     // Yalnızca başka ciltler çıktıysa bir kez de ilk cilt aranır
-    if (!kapak && !ciltAyir(f.ad).no && kitaplar.some((k) => ciltAyir(k.ad).no && sade(k.yazar).split(' ').includes(soyad))) kapak = kapakSec(f, soyad, await bul(' Cilt 1'));
+    if (!(kapak && ozet) && !ciltAyir(f.ad).no && kitaplar.some((k) => ciltAyir(k.ad).no && sade(k.yazar).split(' ').includes(soyad))) tamamla(await bul(' Cilt 1').catch(() => []));
   } catch (e) {
     console.error('kapak', String(e));
     return yanit({ hata: 'Geniş arama şu an yanıt vermiyor.' });
   }
-  if (kapak && kayit) await sql`update kulup.filmler set bilgi = bilgi || jsonb_build_object('kapak', ${kapak}::text) where imdb_id = ${id} and bilgi ->> 'kapak' is null`;
-  return yanit({ kapak });
+  if (kayit) await sql`update kulup.filmler set bilgi = jsonb_strip_nulls(jsonb_build_object('kapak', nullif(${kapak}::text, ''), 'ozet', nullif(${ozet}::text, ''))) || bilgi where imdb_id = ${id}`;
+  return yanit({ kapak, ozet });
 }
 
 Deno.serve(async (istek) => {
