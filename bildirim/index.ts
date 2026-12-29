@@ -2,6 +2,7 @@
 // Bildirim için istekten hiçbir bilgi almaz; bekleyenleri veritabanından çeker, bu yüzden adresi bilen biri
 // çağırsa da bir şey elde edemez ya da gönderemez. "Verify JWT" kapalı olmalıdır.
 // İkinci işi: üyenin yapıştırdığı kitap linkinin adını, yazarını ve kapağını okur (aşağıda "Kitap linki").
+// Üçüncü işi: kataloglarda çıkmayan kitabı Firecrawl ile arar (aşağıda "Geniş arama"). Anahtarı FIRECRAWL_KEY gizli ayarındadır.
 import postgres from 'npm:postgres@3.4.7';
 
 const KONU = 'https://isabulbul.github.io/filmkulup/';
@@ -138,9 +139,12 @@ function kitapOku(html: string, adres: string) {
   };
 }
 
+const yanit = (v: unknown) => Response.json(v, { headers: CORS });
+const uyeMi = async (token: unknown) => { try { await sql`select id from kulup.uye_bul(${String(token ?? '')})`; return true; } catch { return false; } };
+const OTURUM = { hata: 'Oturumun kapanmış, yeniden giriş yap.' };
+
 async function linkIsi(b: { link: string; token: string }) {
-  const yanit = (v: unknown) => Response.json(v, { headers: CORS });
-  try { await sql`select id from kulup.uye_bul(${String(b.token ?? '')})`; } catch { return yanit({ hata: 'Oturumun kapanmış, yeniden giriş yap.' }); }
+  if (!await uyeMi(b.token)) return yanit(OTURUM);
   let u: URL;
   try { u = new URL(String(b.link).trim()); if (u.protocol === 'http:') u.protocol = 'https:'; if (!siteMi(u)) throw 0; } catch {
     return yanit({ hata: 'Bu link okunamıyor. 1000Kitap, Goodreads ya da idefix linki yapıştır.' });
@@ -155,11 +159,64 @@ async function linkIsi(b: { link: string; token: string }) {
   }
 }
 
+// ---------- Geniş arama ----------
+// Arama servisi yalnızca 1000Kitap ve Goodreads sayfalarını döndürür. Bilgiler 1000Kitap sayfasından okunur;
+// kitap orada yoksa Goodreads'in arama sonucundaki ad ve yazar kullanılır, Goodreads sayfası açılmaz.
+
+const sade = (s: unknown) => String(s ?? '').toLocaleLowerCase('tr').replace(/ı/g, 'i').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const BAGLAC = new Set(['bir', 've', 'ile', 'the', 'of', 'and', 'da', 'de']);
+// Aranan sözcüklerin en az üçte ikisi geçmelidir; yazım yanlışına pay bırakır, ilgisiz kitabı eler
+const uyar = (q: string, s: string) => {
+  const m = sade(s), hepsi = sade(q).split(' ').filter((x) => x.length > 1), k = hepsi.some((x) => !BAGLAC.has(x)) ? hepsi.filter((x) => !BAGLAC.has(x)) : hepsi;
+  return k.length > 0 && k.filter((x) => m.includes(x)).length / k.length >= 0.66;
+};
+type Bulunan = { url?: string; title?: string };
+type Kitap = NonNullable<ReturnType<typeof kitapOku>>;
+const bulunanlar = new Map<string, Kitap[]>();   // aynı arama yeniden kredi harcamasın
+
+async function firecrawl(q: string): Promise<Bulunan[]> {
+  const anahtar = Deno.env.get('FIRECRAWL_KEY')?.trim();
+  const y = await fetch('https://api.firecrawl.dev/v2/search', {
+    method: 'POST', signal: AbortSignal.timeout(15000),
+    headers: { 'Content-Type': 'application/json', ...(anahtar ? { Authorization: `Bearer ${anahtar}` } : {}) },
+    body: JSON.stringify({ query: `${q} kitap`, limit: 10, country: 'TR', includeDomains: ['1000kitap.com', 'goodreads.com'] }),
+  });
+  if (!y.ok) throw new Error(`firecrawl ${y.status}${anahtar ? '' : ' (anahtarsız)'} ${(await y.text()).slice(0, 200)}`);
+  return (await y.json())?.data?.web ?? [];
+}
+
+async function genisIsi(b: { ara: string; token: string }) {
+  if (!await uyeMi(b.token)) return yanit(OTURUM);
+  const q = String(b.ara).replace(/\s+/g, ' ').trim().slice(0, 120), a = sade(q);
+  if (a.length < 2) return yanit({ kitaplar: [] });
+  const onceki = bulunanlar.get(a);
+  if (onceki) return yanit({ kitaplar: onceki });
+  try {
+    const bin = new Map<string, string>(), good = new Map<string, Kitap>();
+    for (const { url = '', title = '' } of await firecrawl(q)) {
+      const k = url.match(/^https:\/\/(?:\w+\.)?1000kitap\.com\/kitap\/([\w%-]+--(\d+))/), g = url.match(/^https:\/\/(?:www\.)?goodreads\.com\/(?:\w\w\/)?book\/show\/(\d+)/);
+      if (k && uyar(q, `${k[1]} ${title}`) && !bin.has(k[2])) bin.set(k[2], `https://1000kitap.com/kitap/${k[1]}`);
+      const [, ad, yazar] = g ? metin(title).match(/^(.+?) by ([^|]+?)\s*(?:\||$)/) ?? [] : [];
+      if (ad && uyar(q, `${ad} ${yazar}`)) good.set(sade(ad), { ad: ad.slice(0, 200), yazar: yazar.slice(0, 200), kapak: '', sayfa: '', yayinevi: '', yil: '', isbn: '', ozet: '', link: `https://www.goodreads.com/book/show/${g![1]}` });
+    }
+    const okunan = await Promise.allSettled([...bin.values()].slice(0, 5).map(async (l) => { const { html, adres } = await sayfaOku(l); return kitapOku(html, adres); }));
+    for (const x of okunan) if (x.status === 'rejected') console.error('geniş arama, sayfa okunamadı', String(x.reason));
+    const kitaplar = okunan.flatMap((x) => x.status === 'fulfilled' && x.value?.ad && uyar(q, `${x.value.ad} ${x.value.yazar} ${x.value.link}`) ? [x.value] : []);
+    const sonuc = kitaplar.length ? kitaplar : [...good.values()].slice(0, 5);
+    if (sonuc.length || !bin.size) { if (bulunanlar.size > 300) bulunanlar.clear(); bulunanlar.set(a, sonuc); }
+    return yanit({ kitaplar: sonuc });
+  } catch (e) {
+    console.error('geniş arama', String(e));
+    return yanit({ hata: 'Geniş arama şu an yanıt vermiyor.' });
+  }
+}
+
 Deno.serve(async (istek) => {
   if (istek.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   if (istek.method === 'POST') {
     const b = await istek.json().catch(() => null);
     if (b?.link) return await linkIsi(b);
+    if (b?.ara) return await genisIsi(b);
   }
   try {
     const k = await anahtarlar();

@@ -20,7 +20,7 @@ Bir kez yapılır, yaklaşık 10 dakika sürer. İki ücretsiz hesap gerekir: Su
 
 1. Supabase'de Edge Functions > Deploy a new function > Via Editor yolunu açın. İşlevin adını `bildirim` yapın.
 2. Editördeki örneği silip `bildirim/index.ts` dosyasının tamamını yapıştırın ve Deploy'a basın.
-3. İşlevin Settings bölümünde "Verify JWT" seçeneğini kapatıp kaydedin. İşlev istekten bilgi almaz, yalnızca bekleyen bildirimleri gönderir; bu yüzden açık olması güvenlik sorunu yaratmaz.
+3. İşlevin Settings bölümünde "Verify JWT" seçeneğini kapatıp kaydedin. Bildirim için istekten bilgi alınmaz; kitap arama ve link okuma ise yalnızca giriş yapmış üyeye çalışır. Bu yüzden kapalı olması güvenlik sorunu yaratmaz.
 4. `kurulum.sql` sonucundaki "Zamanlayıcı" sütununda "kuruldu" yazmalıdır. En geç beş dakika sonra uygulamada "Bildirimleri aç" kartı görünür.
 
 Başka bir Supabase projesi kullanıyorsanız `kurulum.sql` içindeki `islev_adresi` değerini kendi proje adresinizle değiştirin.
@@ -44,4 +44,5 @@ Aynı uygulamada ikinci bir kulüp olarak çalışır; üyeleri, davet kodu, yö
 
 - Arama: Open Library ve Google Kitaplar (`kitap.js`), anahtar gerekmez.
 - Linkle ekleme: 1000Kitap, Goodreads ve idefix sayfalarını `bildirim` işlevi okur. Bu yüzden `bildirim/index.ts` değiştiğinde Supabase'deki işlev de güncellenmelidir.
+- Geniş arama: kataloglarda çıkmayan kitabı aynı işlev [Firecrawl](https://firecrawl.dev) ile 1000Kitap ve Goodreads'te arar. Ücretsiz hesaptan alınan anahtar Supabase'de Edge Functions > Secrets bölümüne `FIRECRAWL_KEY` adıyla girilir; bu depoya yazılmaz. Anahtar yoksa hesapsız çalışır ama günlük sınıra takılabilir.
 - Elle eklenen kapak fotoğrafları `kulup.kapaklar` tablosunda durur.

@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261229080136';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261229084645';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -279,14 +279,17 @@ function sonucCiz() {
 }
 
 function kitapSonucCiz(not) {
-  const yardim = ilk => `<section class="kart"><h2>${ilk ? 'Yeni çıkan bir kitap mı?' : 'Aradığın burada yok mu?'}</h2>
-    <p class="soluk">Kitabın 1000Kitap, Goodreads ya da idefix'teki linkini yukarıdaki kutuya yapıştır. Kapağı ve bilgileri kendiliğinden gelir.</p>
-    <div class="dugmeler"><button class="d ikinci" data-is="kitap-elle">Elle ekle</button></div></section>`;
+  const g = arama.genis;
+  const yardim = ilk => `<section class="kart"><h2>${ilk ? 'Aradığın kitap çıkmazsa' : 'Aradığın burada yok mu?'}</h2>
+    ${ilk || g ? `<p class="soluk">${g === 'hata' ? 'Geniş arama şu an yanıt vermiyor. ' : g === 'bos' && arama.sonuc?.length ? 'Geniş aramada başka kitap çıkmadı. ' : ''}Kitabın 1000Kitap, Goodreads ya da idefix'teki linkini yukarıdaki kutuya yapıştırabilir ya da kitabı elle ekleyebilirsin.</p>`
+      : '<p class="soluk">Yeni çıkan kitaplar için 1000Kitap ve Goodreads\'e de bakılabilir.</p>'}
+    <div class="dugmeler">${ilk || g ? '' : '<button class="d" data-is="kitap-genis">Daha geniş ara</button>'}<button class="d ikinci" data-is="kitap-elle">Elle ekle</button></div></section>`;
+  if (g === 'suruyor' && !arama.sonuc?.length) return not('Kataloglarda çıkmadı, 1000Kitap ve Goodreads\'e bakılıyor');
   if (arama.hata) return not(esc(arama.hata)) + yardim();
   if (!arama.sonuc) return arama.link ? not('Kitap sayfası okunuyor') : arama.q.trim().length > 1 ? not('Aranıyor') : not('Önermek istediğin kitabı adıyla ya da yazarıyla ara, kapağına dokun.') + yardim(1);
   if (!arama.sonuc.length) return not('Bu adla kitap bulunamadı.') + yardim();
   return `<section class="kart izgara">${arama.sonuc.map((k, i) => { const v = kitapVar(k); return `<button data-is="kitap-ac" data-n="${i}">${afis(k.id, k)}<b>${esc(k.ad)}</b><span class="soluk">${esc(k.yazar)}</span>${
-    v ? `<br><span class="etiket">${'oyum' in v ? 'Aday' : 'Seçildi'}</span>` : ''}</button>`; }).join('')}</section>${yardim()}`;
+    v ? `<br><span class="etiket">${'oyum' in v ? 'Aday' : 'Seçildi'}</span>` : ''}</button>`; }).join('')}</section>${g === 'suruyor' ? not('1000Kitap ve Goodreads\'e bakılıyor') : yardim()}`;
 }
 const kitapVar = k => [D.haftanin, ...D.adaylar, ...D.izlenenler].find(x => x && (x.imdb === k.id || KITAP.anahtar(x.film.ad, x.film.yazar) === KITAP.anahtar(k.ad, k.yazar)));
 
@@ -307,7 +310,11 @@ function ara(q) {
         if (link) { const k = await linkOku(link, c.signal); if (c.signal.aborted) return; $('#ara')?.blur(); arama = { q: '', sonuc: null, hata: '' }; ciz(); return kitapOnerAc(k); }
         arama.sonuc = await KITAP.ara(t, c.signal);
       } catch (e) { if (c.signal.aborted) return; arama.hata = link ? e.message : 'Kitap arama servisine ulaşılamadı. Biraz sonra yeniden dene.'; }
-      if (!c.signal.aborted) goster();
+      if (c.signal.aborted) return;
+      if (link || arama.sonuc?.length || t.length < 4) return goster();
+      // Kataloglarda yoksa geniş arama kendiliğinden başlar; yazmayı sürdürene boşuna aranmaz
+      arama.genis = 'suruyor'; goster();
+      aramaSuresi = setTimeout(genisAra, 700);
       return;
     }
     try {
@@ -319,12 +326,30 @@ function ara(q) {
   }, link ? 50 : kitapMi() ? 600 : 350);
 }
 
+// Kataloglarda çıkmayan kitabı sunucudaki işlev 1000Kitap ve Goodreads'te arar
+async function genisAra() {
+  const bu = arama, c = aramaIptal;
+  const goster = () => { const s = $('#sonuclar'); if (s && arama === bu) s.innerHTML = sonucCiz(); };
+  bu.genis = 'suruyor'; goster();
+  try {
+    const { kitaplar } = await sunucuIsi({ ara: bu.q.trim() }, c?.signal);
+    if (!kitaplar) throw 0;
+    const eski = bu.sonuc || [], var_ = new Set(eski.map(k => KITAP.anahtar(k.ad, k.yazar))), yeni = [];
+    for (const k of kitaplar) { const a = KITAP.anahtar(k.ad, k.yazar); if (!var_.has(a)) { var_.add(a); yeni.push({ ...k, id: await KITAP.kimlik(k.ad, k.yazar) }); } }
+    if (yeni.length || !bu.hata) { bu.sonuc = [...yeni, ...eski]; bu.hata = ''; }
+    bu.genis = yeni.length ? 'bitti' : 'bos';
+  } catch { if (c?.signal.aborted) return; bu.genis = 'hata'; }
+  goster();
+}
+
+const sunucuIsi = async (is, sinyal) => (await fetch(`${AYAR.supabaseAdresi.replace(/\/+$/, '')}/functions/v1/bildirim`, { method: 'POST', signal: sinyal,
+  headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...is, token }) })).json();
+
 // Sayfayı sunucudaki işlev okur; tarayıcı başka siteleri okuyamaz
 async function linkOku(link, sinyal) {
   let y;
   try {
-    y = await (await fetch(`${AYAR.supabaseAdresi.replace(/\/+$/, '')}/functions/v1/bildirim`, { method: 'POST', signal: sinyal,
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ link: /^http/i.test(link) ? link : 'https://' + link, token }) })).json();
+    y = await sunucuIsi({ link: /^http/i.test(link) ? link : 'https://' + link }, sinyal);
   } catch { throw new Error('Link okunamadı. Biraz sonra yeniden dene ya da kitabı elle ekle.'); }
   if (!y.kitap) throw new Error(y.hata || 'Link okunamadı.');
   return { ...y.kitap, id: await KITAP.kimlik(y.kitap.ad, y.kitap.yazar) };
@@ -647,7 +672,7 @@ async function kitapOnerAc(k) {
           <div class="dugmeler"><button class="d">Bu kitabı öner</button></div></form>`}`);
   };
   ciz_();
-  if (elle || k.id.startsWith('k')) return;   // linkten gelenin açıklaması hazırdır
+  if (elle || k.id.startsWith('k') && k.ozet) return;   // 1000Kitap'tan gelenin açıklaması hazırdır
   const ozet = await KITAP.ozetBul(k).catch(() => '');
   // Pencere hâlâ açıksa yalnızca açıklama eklenir; yazılmakta olan metne dokunulmaz
   if (n !== kitapAcilis || !pencere.open || onerilecek !== k) return;
@@ -822,6 +847,7 @@ const ISLER = {
   'oner-ac': d => onerAc(d.dataset.id),
   'kitap-ac': d => kitapOnerAc(arama.sonuc[+d.dataset.n]),
   'kitap-elle': () => kitapOnerAc(),
+  'kitap-genis': () => genisAra(),
   kulup: d => kulupSec(+d.dataset.id),
   'katil-ac': () => katilAc(),
   'kitap-kur': d => onayla(d, d.dataset.onay, () => dugmeyle(d, async () => {
