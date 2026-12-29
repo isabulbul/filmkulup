@@ -251,12 +251,12 @@ function ciltAyir(ad: string) {
   const a = sade(ad), m = a.match(/\bcilt (\d{1,2})\b|\b(\d{1,2}) cilt\b|\b(\d{1,2})\b/), takim = /\b(takim|set|butun ciltler)\b/.test(a);
   return { no: takim ? 'takim' : m ? String(+(m[1] ?? m[2] ?? m[3])) : '', ad: a.replace(m?.[0] ?? /$^/, ' ').replace(/\b(cilt|takim|set|kutulu)\b/g, ' ').replace(/\s+/g, ' ').trim() };
 }
-// Aynı yazarın aynı kitabı; ISBN'i tutan, sonra adı ve cildi tam uyan, cilt yazılmamışsa sırayla takım ve 1. cilt
+// Aynı yazarın aynı kitabı; ISBN'i tutan, sonra adı ve cildi tam uyan, cilt yazılmamışsa 1. cilt, o da yoksa takım (takım görselleri çoğu kez kutu ya da sırt fotoğrafıdır)
 function kapakSec(f: { ad: string; isbn?: string }, soyad: string, kitaplar: Kitap[]) {
   const h = ciltAyir(f.ad);
   const l = kitaplar.filter((k) => /^https:\/\/(?:[a-z0-9-]+\.)?1k-cdn\.com\/[^\s"'<>()\\]+$/.test(k.kapak) && sade(k.yazar).split(' ').includes(soyad)).map((k) => ({ k, ...ciltAyir(k.ad) }))
     .filter((x) => x.ad === h.ad || x.ad.startsWith(h.ad + ' ') || h.ad.startsWith(x.ad + ' '));
-  const sira = h.no ? [h.no] : ['', 'takim', '1'];
+  const sira = h.no ? [h.no] : ['', '1', 'takim'];
   return (l.find((x) => f.isbn && x.k.isbn === f.isbn) ?? sira.flatMap((n) => [l.find((x) => x.no === n && x.ad === h.ad), l.find((x) => x.no === n)]).find(Boolean))?.k.kapak ?? '';
 }
 
