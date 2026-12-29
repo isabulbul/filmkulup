@@ -197,14 +197,14 @@ async function goodreadsAra(q: string) {
   return [...l.values()].slice(0, 5);
 }
 
-async function binKitapAra(q: string) {
+async function binKitapAra(q: string, sayi = 5) {
   const l = new Map<string, string>();
   // Tek site verilince servis bazı kitapları atlıyor; bu yüzden iki site birlikte sorulur
   for (const { url = '', title = '' } of await firecrawl(`${q} kitap`, ['1000kitap.com', 'goodreads.com'])) {
     const k = url.match(/^https:\/\/(?:\w+\.)?1000kitap\.com\/kitap\/([\w%-]+--(\d+))/);
     if (k && uyum(q, `${k[1]} ${title}`) >= ESIK && !l.has(k[2])) l.set(k[2], `https://1000kitap.com/kitap/${k[1]}`);
   }
-  const okunan = await Promise.allSettled([...l.values()].slice(0, 5).map(async (x) => { const { html, adres } = await sayfaOku(x); return kitapOku(html, adres); }));
+  const okunan = await Promise.allSettled([...l.values()].slice(0, sayi).map(async (x) => { const { html, adres } = await sayfaOku(x); return kitapOku(html, adres); }));
   for (const x of okunan) if (x.status === 'rejected') console.error('geniş arama, sayfa okunamadı', String(x.reason));
   if (okunan.length && okunan.every((x) => x.status === 'rejected')) throw new Error('1000Kitap sayfaları okunamadı');
   return okunan.flatMap((x) => x.status === 'fulfilled' && x.value?.ad && uyum(q, `${x.value.ad} ${x.value.yazar} ${x.value.link}`) >= ESIK ? [x.value] : []);
@@ -269,12 +269,18 @@ async function kapakIsi(b: { kapak: { id?: string; ad?: string; yazar?: string; 
   if (f.kapak) return yanit({ kapak: f.kapak === 'foto' ? '' : f.kapak });
   const ad = sade(f.ad), yazar = String(f.yazar ?? '').split(',')[0].trim(), soyad = sade(yazar).split(' ').pop();
   if (ad.length < 2 || !soyad) return yanit({ kapak: '' });
-  const bul = (ek = '') => genisBul(`${String(f.ad).slice(0, 80)}${ek} ${yazar.slice(0, 40)}`);
-  const kitaplar = await bul();
-  if (!kitaplar) return yanit({ hata: 'Geniş arama şu an yanıt vermiyor.' });
-  let kapak = kapakSec(f, soyad, kitaplar);
-  // Yalnızca başka ciltler çıktıysa bir kez de ilk cilt aranır
-  if (!kapak && !ciltAyir(f.ad).no && kitaplar.some((k) => ciltAyir(k.ad).no && sade(k.yazar).split(' ').includes(soyad))) kapak = kapakSec(f, soyad, await bul(' Cilt 1') ?? []);
+  // Goodreads'ten kapak alınmadığı için yalnızca 1000Kitap aranır
+  const bul = (ek = '') => binKitapAra(`${String(f.ad).slice(0, 80)}${ek} ${yazar.slice(0, 40)}`, 8);
+  let kapak = '';
+  try {
+    const kitaplar = await bul();
+    kapak = kapakSec(f, soyad, kitaplar);
+    // Yalnızca başka ciltler çıktıysa bir kez de ilk cilt aranır
+    if (!kapak && !ciltAyir(f.ad).no && kitaplar.some((k) => ciltAyir(k.ad).no && sade(k.yazar).split(' ').includes(soyad))) kapak = kapakSec(f, soyad, await bul(' Cilt 1'));
+  } catch (e) {
+    console.error('kapak', String(e));
+    return yanit({ hata: 'Geniş arama şu an yanıt vermiyor.' });
+  }
   if (kapak && kayit) await sql`update kulup.filmler set bilgi = bilgi || jsonb_build_object('kapak', ${kapak}::text) where imdb_id = ${id} and bilgi ->> 'kapak' is null`;
   return yanit({ kapak });
 }
