@@ -131,6 +131,10 @@ alter table kulup.ayarlar add column if not exists islev_adresi text not null
 alter table kulup.ayarlar drop constraint if exists ayarlar_id_check;
 alter table kulup.ayarlar add column if not exists tip text not null default 'film' check (tip in ('film', 'kitap'));
 alter table kulup.ayarlar add column if not exists donem text not null default 'hafta' check (donem in ('hafta', 'iki_hafta', 'ay'));
+-- 'elle': kapanış tarihini her oylama için yönetici seçer; seçilene kadar turun kapanışı boştur ve oylama açık kalır
+alter table kulup.ayarlar drop constraint if exists ayarlar_donem_check;
+alter table kulup.ayarlar add constraint ayarlar_donem_check check (donem in ('hafta', 'iki_hafta', 'ay', 'elle'));
+alter table kulup.turlar alter column kapanis drop not null;
 create unique index if not exists ayarlar_davet on kulup.ayarlar (davet_kodu);
 alter table kulup.uyeler add column if not exists kulup int not null default 1 references kulup.ayarlar;
 alter table kulup.turlar add column if not exists kulup int not null default 1 references kulup.ayarlar;
@@ -180,7 +184,7 @@ language sql immutable as $$
 $$;
 
 drop function if exists kulup.sonraki_kapanis(timestamptz);   -- tek kulüplü eski biçim
--- hafta: gelecek kapanış günü. iki_hafta: ondan bir sonraki. ay: ayın son kapanış günü.
+-- hafta: gelecek kapanış günü. iki_hafta: ondan bir sonraki. ay: ayın son kapanış günü. elle: boş.
 create or replace function kulup.sonraki_kapanis(p_kulup int, p_an timestamptz) returns timestamptz
 language plpgsql stable set search_path = kulup, public as $$
 declare
@@ -190,6 +194,7 @@ declare
   d timestamp;
 begin
   select * into a from kulup.ayarlar where id = p_kulup;
+  if a.donem = 'elle' then return null; end if;
   if a.donem = 'ay' then
     for i in 0..1 loop
       son := date_trunc('month', yerel) + make_interval(months => i + 1) - interval '1 day';
@@ -317,7 +322,7 @@ begin
   return t;
 end $$;
 
--- Zamanlayıcı beş dakikada bir çağırır: oylamayı saatinde kapatır, son üç saatte (aylıkta son gün) hatırlatır.
+-- Zamanlayıcı beş dakikada bir çağırır: oylamayı saatinde kapatır, son üç saatte (aylıkta ve elle seçilen tarihte son gün) hatırlatır.
 create or replace function kulup.zamanli() returns void
 language plpgsql set search_path = kulup, public as $$
 declare
@@ -330,11 +335,11 @@ begin
   for a in select * from kulup.ayarlar order by id loop
     t := kulup.tur_guncelle(a.id);
     n := (select count(*) from kulup.oneriler where kulup = a.id and durum = 'aday');
-    if not t.hatirlatildi and n > 0 and t.kapanis <= now() + (case a.donem when 'ay' then interval '24 hours' else interval '3 hours' end) then
+    if not t.hatirlatildi and n > 0 and t.kapanis <= now() + (case when a.donem in ('ay', 'elle') then interval '24 hours' else interval '3 hours' end) then
       update kulup.turlar set hatirlatildi = true where id = t.id;
       yerel := t.kapanis at time zone 'Europe/Istanbul';
       perform kulup.bildir(a.id, 'hatirlatma', case a.tip when 'kitap' then 'Kitap oylaması bitmek üzere' else 'Oylama bitmek üzere' end,
-        'Kapanış ' || case when a.donem = 'ay' then (array['pazar','pazartesi','salı','çarşamba','perşembe','cuma','cumartesi'])[extract(dow from yerel)::int + 1] || ' ' else 'saati ' end
+        'Kapanış ' || case when a.donem in ('ay', 'elle') then (array['pazar','pazartesi','salı','çarşamba','perşembe','cuma','cumartesi'])[extract(dow from yerel)::int + 1] || ' ' else 'saati ' end
           || to_char(yerel, 'HH24.MI') || '. Henüz oy vermedin, ' || n || ' aday seni bekliyor.', 'adaylar', null);
       uyandi := true;
     end if;
@@ -689,6 +694,8 @@ declare
   u kulup.uyeler := kulup.uye_bul(p_token);
   t kulup.turlar;
   hedef uuid;
+  v_donem text;
+  v_kapanis timestamptz;
 begin
   if not u.yonetici then raise exception 'Bunu yalnızca yönetici yapabilir.'; end if;
   t := kulup.tur_guncelle(u.kulup);
@@ -701,8 +708,17 @@ begin
       oneri_siniri = coalesce((p_veri ->> 'oneriSiniri')::int, oneri_siniri),
       oy_siniri = coalesce((p_veri ->> 'oySiniri')::int, oy_siniri),
       donem = coalesce(p_veri ->> 'donem', donem)
-    where id = u.kulup;   -- Supabase, WHERE'siz güncellemeyi API'den gelen isteklerde reddeder
-    if p_veri ?| array['gun', 'saat', 'donem'] then
+    where id = u.kulup   -- Supabase, WHERE'siz güncellemeyi API'den gelen isteklerde reddeder
+    returning donem into v_donem;
+    if v_donem = 'elle' then
+      -- Tarih gönderilmediyse açık oylamanın kapanışı değişmez; boş gönderildiyse tarih sonra seçilecek demektir
+      if p_veri ? 'tarih' then
+        v_kapanis := (nullif(p_veri ->> 'tarih', '')::date + make_interval(hours => (select kapanis_saati from kulup.ayarlar where id = u.kulup))) at time zone 'Europe/Istanbul';
+        if v_kapanis <= now() then raise exception 'Geçmiş bir tarih seçilemez.'; end if;
+        if v_kapanis > now() + interval '1 year' then raise exception 'En fazla bir yıl sonrası seçilebilir.'; end if;
+        update kulup.turlar set kapanis = v_kapanis, hatirlatildi = false where id = t.id and kapanis is distinct from v_kapanis;
+      end if;
+    elsif p_veri ?| array['gun', 'saat', 'donem'] then
       update kulup.turlar set kapanis = kulup.sonraki_kapanis(u.kulup, now()), hatirlatildi = false where id = t.id;
     end if;
   elsif p_islem = 'simdi_kapat' then
