@@ -198,13 +198,15 @@ async function goodreadsAra(q: string) {
 }
 
 async function binKitapAra(q: string, sayi = 5) {
-  const l = new Map<string, string>();
+  const l = new Map<string, { adres: string; p: number }>();
   // Tek site verilince servis bazı kitapları atlıyor; bu yüzden iki site birlikte sorulur
   for (const { url = '', title = '' } of await firecrawl(`${q} kitap`, ['1000kitap.com', 'goodreads.com'])) {
     const k = url.match(/^https:\/\/(?:\w+\.)?1000kitap\.com\/kitap\/([\w%-]+--(\d+))/);
-    if (k && uyum(q, `${k[1]} ${title}`) >= ESIK && !l.has(k[2])) l.set(k[2], `https://1000kitap.com/kitap/${k[1]}`);
+    // Başlıkta yazar yazmayabilir; burada yalnızca hiç ilgisi olmayan elenir, asıl denetim sayfa okununca yapılır
+    const p = k ? uyum(q, `${k[1]} ${title}`) : 0;
+    if (k && p >= 0.3 && !l.has(k[2])) l.set(k[2], { adres: `https://1000kitap.com/kitap/${k[1]}`, p });
   }
-  const okunan = await Promise.allSettled([...l.values()].slice(0, sayi).map(async (x) => { const { html, adres } = await sayfaOku(x); return kitapOku(html, adres); }));
+  const okunan = await Promise.allSettled([...l.values()].sort((a, b) => b.p - a.p).slice(0, sayi).map(async (x) => { const { html, adres } = await sayfaOku(x.adres); return kitapOku(html, adres); }));
   for (const x of okunan) if (x.status === 'rejected') console.error('geniş arama, sayfa okunamadı', String(x.reason));
   if (okunan.length && okunan.every((x) => x.status === 'rejected')) throw new Error('1000Kitap sayfaları okunamadı');
   return okunan.flatMap((x) => x.status === 'fulfilled' && x.value?.ad && uyum(q, `${x.value.ad} ${x.value.yazar} ${x.value.link}`) >= ESIK ? [x.value] : []);
