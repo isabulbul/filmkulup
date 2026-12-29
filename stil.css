@@ -250,6 +250,8 @@ select option { color: #12161d; background: #fff; }
 .arama { position: relative; padding: 12px; }
 .arama .ik { position: absolute; left: 27px; top: 50%; translate: 0 -50%; color: var(--soluk); z-index: 1; }
 .arama input { margin: 0; padding-left: 44px; border-radius: 999px; min-height: 50px; }
+.genis-ust { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 10px 10px 20px; border-radius: 999px; }
+.genis-ust span { line-height: 1.25; }
 .izgara { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 18px 12px; }
 .izgara button { text-align: start; align-self: start; font-size: 14px; line-height: 1.3; }
 .izgara .afis { margin-bottom: 7px; }

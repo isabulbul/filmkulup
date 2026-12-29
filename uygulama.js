@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261229090124';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261229091307';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -279,17 +279,21 @@ function sonucCiz() {
 }
 
 function kitapSonucCiz(not) {
-  const g = arama.genis;
+  const g = arama.genis, acik = !g && !arama.link;   // geniş arama henüz yapılmadı
+  const n = arama.sonuc?.length || 0, altta = acik && (!n || n > 6);   // kısa listede üstteki düğme yeter
   const yardim = ilk => `<section class="kart"><h2>${ilk ? 'Aradığın kitap çıkmazsa' : 'Aradığın burada yok mu?'}</h2>
-    ${ilk || g ? `<p class="soluk">${g === 'hata' ? 'Geniş arama şu an yanıt vermiyor. ' : g === 'bos' && arama.sonuc?.length ? 'Geniş aramada başka kitap çıkmadı. ' : ''}Kitabın 1000Kitap, Goodreads ya da idefix'teki linkini yukarıdaki kutuya yapıştırabilir ya da kitabı elle ekleyebilirsin.</p>`
+    ${ilk || !altta ? `<p class="soluk">${g === 'hata' && !arama.sonuc?.length ? 'Geniş arama şu an yanıt vermiyor. ' : ''}Kitabın 1000Kitap, Goodreads ya da idefix'teki linkini yukarıdaki kutuya yapıştırabilir ya da kitabı elle ekleyebilirsin.</p>`
       : '<p class="soluk">Yeni çıkan kitaplar için Goodreads ve 1000Kitap\'a da bakılabilir.</p>'}
-    <div class="dugmeler">${ilk || g ? '' : '<button class="d" data-is="kitap-genis">Daha geniş ara</button>'}<button class="d ikinci" data-is="kitap-elle">Elle ekle</button></div></section>`;
+    <div class="dugmeler">${ilk || !altta ? '' : '<button class="d" data-is="kitap-genis">Daha geniş ara</button>'}<button class="d ikinci" data-is="kitap-elle">Elle ekle</button></div></section>`;
   if (g === 'suruyor' && !arama.sonuc?.length) return not('Kataloglarda çıkmadı, Goodreads ve 1000Kitap\'a bakılıyor');
   if (arama.hata) return not(esc(arama.hata)) + yardim();
   if (!arama.sonuc) return arama.link ? not('Kitap sayfası okunuyor') : arama.q.trim().length > 1 ? not('Aranıyor') : not('Önermek istediğin kitabı adıyla ya da yazarıyla ara, kapağına dokun.') + yardim(1);
   if (!arama.sonuc.length) return not('Bu adla kitap bulunamadı.') + yardim();
-  return `<section class="kart izgara">${arama.sonuc.map((k, i) => { const v = kitapVar(k); return `<button data-is="kitap-ac" data-n="${i}">${afis(k.id, k)}<b>${esc(k.ad)}</b><span class="soluk">${esc(k.yazar)}</span>${
-    v ? `<br><span class="etiket">${'oyum' in v ? 'Aday' : 'Seçildi'}</span>` : ''}</button>`; }).join('')}</section>${g === 'suruyor' ? not('Goodreads ve 1000Kitap\'a bakılıyor') : yardim()}`;
+  // Liste uzun olabilir; düğme ve durum üstte de durur
+  const ust = acik ? '<section class="kart genis-ust"><span>Listede yok mu?</span><button class="d kucuk" data-is="kitap-genis">Daha geniş ara</button></section>'
+    : g === 'suruyor' ? not('Goodreads ve 1000Kitap\'a bakılıyor') : g === 'bos' ? not('Geniş aramada başka kitap çıkmadı.') : g === 'hata' ? not('Geniş arama şu an yanıt vermiyor.') : '';
+  return ust + `<section class="kart izgara">${arama.sonuc.map((k, i) => { const v = kitapVar(k); return `<button data-is="kitap-ac" data-n="${i}">${afis(k.id, k)}<b>${esc(k.ad)}</b><span class="soluk">${esc(k.yazar)}</span>${
+    v ? `<br><span class="etiket">${'oyum' in v ? 'Aday' : 'Seçildi'}</span>` : ''}</button>`; }).join('')}</section>${g === 'suruyor' ? '' : yardim()}`;
 }
 const kitapVar = k => [D.haftanin, ...D.adaylar, ...D.izlenenler].find(x => x && (x.imdb === k.id || KITAP.anahtar(x.film.ad, x.film.yazar) === KITAP.anahtar(k.ad, k.yazar)));
 
@@ -847,7 +851,7 @@ const ISLER = {
   'oner-ac': d => onerAc(d.dataset.id),
   'kitap-ac': d => kitapOnerAc(arama.sonuc[+d.dataset.n]),
   'kitap-elle': () => kitapOnerAc(),
-  'kitap-genis': () => genisAra(),
+  'kitap-genis': () => { scrollTo({ top: 0, behavior: 'smooth' }); genisAra(); },   // bulunanlar en üste eklenir
   kulup: d => kulupSec(+d.dataset.id),
   'katil-ac': () => katilAc(),
   'kitap-kur': d => onayla(d, d.dataset.onay, () => dugmeyle(d, async () => {
