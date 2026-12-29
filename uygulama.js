@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261229102802';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261229134702';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -137,12 +137,15 @@ const kucuk = s => s.toLocaleLowerCase('tr');
 const filmAdi = f => f.trAd || f.ad;
 const yapan = f => f.yonetmen || f.yazar;
 const fotolar = new Map();   // telefonla çekilmiş kapaklar, bir kez indirilir
+// Open Library kapakları iki kez archive.org'a yönlendirir, telefonda çok geç gelir ya da hiç gelmez.
+// Ücretsiz görsel sunucusu wsrv.nl bunları küçültüp hazır tutar; o yanıt vermezse özgün adres denenir.
+const olKapak = /^https:\/\/covers\.openlibrary\.org\/b\/id\/\d+-M\.jpg$/;
 const kapakUrl = (id, f, boy) => /^tt/.test(id) ? `https://images.metahub.space/poster/${boy}/${id}/img`
-  : f.kapak === 'foto' ? fotolar.get(id) || '' : f.kapakVeri || (boy === 'medium' ? f.kapak?.replace(/-M\.jpg$/, '-L.jpg') : f.kapak) || '';
+  : f.kapak === 'foto' ? fotolar.get(id) || '' : f.kapakVeri || (olKapak.test(f.kapak) ? `https://wsrv.nl/?url=${f.kapak.slice(8).replace('-M.', boy === 'medium' ? '-L.' : '-M.')}&w=${boy === 'medium' ? 480 : 240}&output=webp` : f.kapak) || '';
 const afis = (id, f, boy = 'small') => {
   const u = kapakUrl(id, f, boy), bekleyen = f.kapak === 'foto' && !u;
   // Büyük kapak geç gelebilir; o gelene kadar küçüğü görünür
-  const once = u.endsWith('-L.jpg') ? ` style="background:url('${esc(f.kapak)}') center/cover"` : '';
+  const ol = !f.kapakVeri && olKapak.test(f.kapak), once = (ol && boy === 'medium' ? ` style="background:url('${esc(kapakUrl(id, f))}') center/cover"` : '') + (ol ? ` data-yedek="${esc(f.kapak)}"` : '');
   return `<span class="afis"><span>${esc(filmAdi(f))}</span>${u ? `<img src="${esc(u)}"${once} alt="" loading="lazy" decoding="async">` : bekleyen ? `<i data-foto="${esc(id)}"></i>` : ''}</span>`;
 };
 async function fotolariGetir() {
@@ -1038,7 +1041,8 @@ navigator.serviceWorker?.addEventListener('message', e => {
 document.addEventListener('error', e => {
   const r = e.target;
   if (r.tagName !== 'IMG') return;
-  if (/-L\.jpg$/.test(r.src)) r.src = r.src.replace(/-L\.jpg$/, '-M.jpg'); else r.remove();
+  const y = r.dataset.yedek; delete r.dataset.yedek;
+  if (y) r.src = y; else r.remove();
 }, true);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', gorunumUygula);
 if ('Notification' in window) {
