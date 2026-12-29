@@ -164,7 +164,7 @@ async function linkIsi(b: { link: string; token: string }) {
 // 1000Kitap sayfasından tamamlanır. Goodreads'in yalnızca arama sonucundaki ad ve yazar kullanılır, sayfası açılmaz.
 
 const sade = (s: unknown) => String(s ?? '').toLocaleLowerCase('tr').replace(/ı/g, 'i').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-const BAGLAC = new Set(['bir', 've', 'ile', 'the', 'of', 'and', 'da', 'de']);
+const BAGLAC = new Set(['bir', 've', 'ile', 'the', 'of', 'and', 'da', 'de', 'cilt']);
 // Aranan sözcüklerin ne kadarı geçiyor (0-1); bağlaçlar sayılmaz
 const uyum = (q: string, s: string) => {
   const m = sade(s), hepsi = sade(q).split(' ').filter((x) => x.length > 1), k = hepsi.some((x) => !BAGLAC.has(x)) ? hepsi.filter((x) => !BAGLAC.has(x)) : hepsi;
@@ -244,6 +244,20 @@ async function genisIsi(b: { ara: string; token: string }) {
   return yanit(kitaplar ? { kitaplar } : { hata: 'Geniş arama şu an yanıt vermiyor.' });
 }
 
+// Ciltli eserlerde başka cildin kapağı alınmasın diye ad, cilt numarasından ayrılır ("Cilt 1", "1. Cilt", "Tarihi 1")
+function ciltAyir(ad: string) {
+  const a = sade(ad), m = a.match(/\bcilt (\d{1,2})\b|\b(\d{1,2}) cilt\b|\b(\d{1,2})\b/), takim = /\b(takim|set|butun ciltler)\b/.test(a);
+  return { no: takim ? 'takim' : m ? String(+(m[1] ?? m[2] ?? m[3])) : '', ad: a.replace(m?.[0] ?? /$^/, ' ').replace(/\b(cilt|takim|set|kutulu)\b/g, ' ').replace(/\s+/g, ' ').trim() };
+}
+// Aynı yazarın aynı kitabı; ISBN'i tutan, sonra adı ve cildi tam uyan, cilt yazılmamışsa sırayla takım ve 1. cilt
+function kapakSec(f: { ad: string; isbn?: string }, soyad: string, kitaplar: Kitap[]) {
+  const h = ciltAyir(f.ad);
+  const l = kitaplar.filter((k) => /^https:\/\/(?:[a-z0-9-]+\.)?1k-cdn\.com\/[^\s"'<>()\\]+$/.test(k.kapak) && sade(k.yazar).split(' ').includes(soyad)).map((k) => ({ k, ...ciltAyir(k.ad) }))
+    .filter((x) => x.ad === h.ad || x.ad.startsWith(h.ad + ' ') || h.ad.startsWith(x.ad + ' '));
+  const sira = h.no ? [h.no] : ['', 'takim', '1'];
+  return (l.find((x) => f.isbn && x.k.isbn === f.isbn) ?? sira.flatMap((n) => [l.find((x) => x.no === n && x.ad === h.ad), l.find((x) => x.no === n)]).find(Boolean))?.k.kapak ?? '';
+}
+
 // Kapaksız kitabın kapağı. Kitap üyenin kulübünde önerilmişse ad ve yazar kayıttan alınır, bulunan kapak kayda da
 // yazılır; böylece bir kez aranır ve herkeste görünür. Var olan kapağa dokunulmaz.
 async function kapakIsi(b: { kapak: { id?: string; ad?: string; yazar?: string; isbn?: string }; token: string }) {
@@ -255,10 +269,12 @@ async function kapakIsi(b: { kapak: { id?: string; ad?: string; yazar?: string; 
   if (f.kapak) return yanit({ kapak: f.kapak === 'foto' ? '' : f.kapak });
   const ad = sade(f.ad), yazar = String(f.yazar ?? '').split(',')[0].trim(), soyad = sade(yazar).split(' ').pop();
   if (ad.length < 2 || !soyad) return yanit({ kapak: '' });
-  const kitaplar = await genisBul(`${String(f.ad).slice(0, 80)} ${yazar.slice(0, 40)}`);
+  const bul = (ek = '') => genisBul(`${String(f.ad).slice(0, 80)}${ek} ${yazar.slice(0, 40)}`);
+  const kitaplar = await bul();
   if (!kitaplar) return yanit({ hata: 'Geniş arama şu an yanıt vermiyor.' });
-  const uyan = kitaplar.filter((k) => /^https:\/\/(?:[a-z0-9-]+\.)?1k-cdn\.com\/[^\s"'<>()\\]+$/.test(k.kapak) && sade(k.yazar).split(' ').includes(soyad)).map((k) => ({ k, a: sade(k.ad) }));
-  const kapak = (uyan.find((x) => f.isbn && x.k.isbn === f.isbn) ?? uyan.find((x) => x.a === ad) ?? uyan.find((x) => x.a.startsWith(ad + ' ') || ad.startsWith(x.a + ' ')))?.k.kapak ?? '';
+  let kapak = kapakSec(f, soyad, kitaplar);
+  // Yalnızca başka ciltler çıktıysa bir kez de ilk cilt aranır
+  if (!kapak && !ciltAyir(f.ad).no && kitaplar.some((k) => ciltAyir(k.ad).no && sade(k.yazar).split(' ').includes(soyad))) kapak = kapakSec(f, soyad, await bul(' Cilt 1') ?? []);
   if (kapak && kayit) await sql`update kulup.filmler set bilgi = bilgi || jsonb_build_object('kapak', ${kapak}::text) where imdb_id = ${id} and bilgi ->> 'kapak' is null`;
   return yanit({ kapak });
 }
