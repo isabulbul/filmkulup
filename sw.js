@@ -19,7 +19,7 @@ self.addEventListener('push', e => {
   // iOS her gelende görünür bildirim ister, bu yüzden uygulama açıkken de gösterilir.
   e.waitUntil(self.registration.showNotification(v.baslik || 'Film Kulübü', {
     body: v.govde || 'Yeni bir gelişme var.',
-    icon: 'ikonlar/ikon-192.png',
+    icon: 'ikonlar/logo-192.png',
     tag: (v.tur || 'genel') + (v.kulup > 1 ? '-' + v.kulup : ''),          // aynı türden eski bildirimin yerine geçer, birikmez
     renotify: true,
     data: { sayfa: v.sayfa || 'hafta', kulup: v.kulup }
