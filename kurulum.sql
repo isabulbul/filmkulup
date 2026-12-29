@@ -10,7 +10,7 @@ revoke all on schema kulup from public;
 -- ---------- Tablolar ----------
 
 create table if not exists kulup.ayarlar (
-  id int primary key default 1 check (id = 1),
+  id int primary key default 1,
   kulup_adi text not null default 'Film Kulübü',
   davet_kodu text not null,
   kapanis_gunu int not null default 0 check (kapanis_gunu between 0 and 6),   -- 0 = pazar
@@ -39,7 +39,7 @@ create table if not exists kulup.oturumlar (
 );
 
 create table if not exists kulup.filmler (
-  imdb_id text primary key check (imdb_id ~ '^tt[0-9]{5,10}$'),
+  imdb_id text primary key,
   bilgi jsonb not null
 );
 
@@ -49,7 +49,6 @@ create table if not exists kulup.turlar (
   kapanis timestamptz not null,
   kapandi timestamptz
 );
-create unique index if not exists turlar_tek_acik on kulup.turlar ((true)) where kapandi is null;
 
 create table if not exists kulup.oneriler (
   id uuid primary key default gen_random_uuid(),
@@ -61,7 +60,6 @@ create table if not exists kulup.oneriler (
   onerilme timestamptz not null default now(),
   secilme timestamptz
 );
-create unique index if not exists oneriler_tekrar_yok on kulup.oneriler (imdb_id) where durum in ('aday', 'secildi');
 
 create table if not exists kulup.oylar (
   tur_id int not null references kulup.turlar on delete cascade,
@@ -99,7 +97,7 @@ create table if not exists kulup.anahtarlar (      -- gönderici işlev ilk çal
 create table if not exists kulup.aboneler (        -- bildirim izni verilmiş telefonlar
   id uuid primary key default gen_random_uuid(),
   uye_id uuid not null references kulup.uyeler on delete cascade,
-  adres text not null unique,
+  adres text not null,
   p256dh text not null,
   auth text not null,
   eklenme timestamptz not null default now()
@@ -128,6 +126,32 @@ alter table kulup.bildirimler add column if not exists sonra timestamptz not nul
 alter table kulup.ayarlar add column if not exists islev_adresi text not null
   default 'https://nwiexyvpfabjghfvyudw.supabase.co/functions/v1/bildirim';
 
+-- Birden çok kulüp: her ayarlar satırı bir kulüptür. Üyeler, davet kodu ve yöneticiler kulübe özeldir;
+-- iki kulübe giren kişi ikisinde ayrı üyedir. 1 numara, ilk kurulan film kulübüdür.
+alter table kulup.ayarlar drop constraint if exists ayarlar_id_check;
+alter table kulup.ayarlar add column if not exists tip text not null default 'film' check (tip in ('film', 'kitap'));
+alter table kulup.ayarlar add column if not exists donem text not null default 'hafta' check (donem in ('hafta', 'iki_hafta', 'ay'));
+create unique index if not exists ayarlar_davet on kulup.ayarlar (davet_kodu);
+alter table kulup.uyeler add column if not exists kulup int not null default 1 references kulup.ayarlar;
+alter table kulup.turlar add column if not exists kulup int not null default 1 references kulup.ayarlar;
+alter table kulup.oneriler add column if not exists kulup int not null default 1 references kulup.ayarlar;
+alter table kulup.bildirimler add column if not exists kulup int not null default 1;
+create unique index if not exists turlar_kulup_acik on kulup.turlar (kulup) where kapandi is null;
+drop index if exists kulup.turlar_tek_acik;
+create unique index if not exists oneriler_kulup_tekrar on kulup.oneriler (kulup, imdb_id) where durum in ('aday', 'secildi');
+drop index if exists kulup.oneriler_tekrar_yok;
+-- Bir telefon iki kulüpten de bildirim alabilir
+create unique index if not exists aboneler_telefon on kulup.aboneler (adres, uye_id);
+alter table kulup.aboneler drop constraint if exists aboneler_adres_key;
+-- Kitap kimlikleri: Open Library (OL...W), Google (g...), link ya da elle eklenen (k...)
+alter table kulup.filmler drop constraint if exists filmler_imdb_id_check;
+alter table kulup.filmler add constraint filmler_imdb_id_check check (imdb_id ~ '^(tt[0-9]{5,10}|OL[0-9]{1,12}W|g[A-Za-z0-9_-]{6,20}|k[0-9a-f]{16})$');
+create table if not exists kulup.kapaklar (        -- telefonla çekilen kapaklar
+  imdb_id text primary key references kulup.filmler on delete cascade,
+  veri text not null
+);
+alter table kulup.kapaklar enable row level security;
+
 alter table kulup.anahtarlar enable row level security;
 alter table kulup.aboneler enable row level security;
 alter table kulup.tercihler enable row level security;
@@ -155,19 +179,37 @@ language sql immutable as $$
   select lower(translate(btrim(regexp_replace(t, '\s+', ' ', 'g')), 'İIŞĞÜÖÇ', 'iışğüöç'))
 $$;
 
-create or replace function kulup.sonraki_kapanis(p_an timestamptz) returns timestamptz
+drop function if exists kulup.sonraki_kapanis(timestamptz);   -- tek kulüplü eski biçim
+-- hafta: gelecek kapanış günü. iki_hafta: ondan bir sonraki. ay: ayın son kapanış günü.
+create or replace function kulup.sonraki_kapanis(p_kulup int, p_an timestamptz) returns timestamptz
 language plpgsql stable set search_path = kulup, public as $$
 declare
   a kulup.ayarlar;
   yerel timestamp := p_an at time zone 'Europe/Istanbul';
+  son timestamp;
   d timestamp;
 begin
-  select * into a from kulup.ayarlar;
-  d := date_trunc('day', yerel)
-     + make_interval(days => (a.kapanis_gunu - extract(dow from yerel)::int + 7) % 7, hours => a.kapanis_saati);
-  if d <= yerel then d := d + interval '7 days'; end if;
+  select * into a from kulup.ayarlar where id = p_kulup;
+  if a.donem = 'ay' then
+    for i in 0..1 loop
+      son := date_trunc('month', yerel) + make_interval(months => i + 1) - interval '1 day';
+      d := son - make_interval(days => (extract(dow from son)::int - a.kapanis_gunu + 7) % 7) + make_interval(hours => a.kapanis_saati);
+      exit when d > yerel;
+    end loop;
+  else
+    if a.donem = 'iki_hafta' then yerel := yerel + interval '7 days'; end if;
+    d := date_trunc('day', yerel)
+       + make_interval(days => (a.kapanis_gunu - extract(dow from yerel)::int + 7) % 7, hours => a.kapanis_saati);
+    if d <= yerel then d := d + interval '7 days'; end if;
+  end if;
   return d at time zone 'Europe/Istanbul';
 end $$;
+
+-- "Haftanın filmi", "Ayın kitabı", "Kulübün kitabı"
+create or replace function kulup.secilen_adi(a kulup.ayarlar) returns text
+language sql immutable as $$
+  select case a.donem when 'hafta' then 'Haftanın ' when 'ay' then 'Ayın ' else 'Kulübün ' end || case a.tip when 'kitap' then 'kitabı' else 'filmi' end
+$$;
 
 create or replace function kulup.film_adi(b jsonb) returns text
 language sql immutable as $$ select coalesce(b ->> 'trAd', b ->> 'ad') $$;
@@ -179,16 +221,17 @@ language plpgsql set search_path = kulup, public as $$
 begin
   if exists (select 1 from pg_extension where extname = 'pg_net') then
     execute 'select net.http_post(url := $1, body := ''{}''::jsonb, timeout_milliseconds := 15000)'
-      using (select islev_adresi from kulup.ayarlar);
+      using (select islev_adresi from kulup.ayarlar order by id limit 1);
   end if;
 exception when others then raise warning 'bildirim: %', sqlerrm;
 end $$;
 
-create or replace function kulup.bildir(p_tur text, p_baslik text, p_govde text, p_sayfa text, p_haric uuid) returns void
+drop function if exists kulup.bildir(text, text, text, text, uuid);
+create or replace function kulup.bildir(p_kulup int, p_tur text, p_baslik text, p_govde text, p_sayfa text, p_haric uuid) returns void
 language plpgsql set search_path = kulup, public as $$
 begin
   delete from kulup.bildirimler where zaman < now() - interval '1 hour';
-  insert into kulup.bildirimler (tur, baslik, govde, sayfa, haric) values (p_tur, left(p_baslik, 120), left(p_govde, 180), p_sayfa, p_haric);
+  insert into kulup.bildirimler (kulup, tur, baslik, govde, sayfa, haric) values (p_kulup, p_tur, left(p_baslik, 120), left(p_govde, 180), p_sayfa, p_haric);
   perform kulup.uyandir();
 end $$;
 
@@ -202,7 +245,7 @@ language sql volatile set search_path = kulup, public as $$
     select b.*, a.id as abone, a.adres, a.p256dh, a.auth, b.tur = 'mesaj' and coalesce(s.son_sohbet > b.zaman, false) as gordu,
       b.tur = 'mesaj' and b.hedef is null and coalesce(s.son_sohbet > now() - interval '12 seconds', false) as acik
     from alinan b
-    join kulup.uyeler u on u.aktif and u.id is distinct from b.haric
+    join kulup.uyeler u on u.kulup = b.kulup and u.aktif and u.id is distinct from b.haric
     join kulup.aboneler a on a.uye_id = u.id and (b.hedef is null or b.hedef = a.id)
     left join kulup.oturumlar s on s.ozet = a.oturum
     left join kulup.tercihler c on c.uye_id = u.id
@@ -211,10 +254,10 @@ language sql volatile set search_path = kulup, public as $$
       and (b.tur <> 'hatirlatma' or not exists (
         select 1 from kulup.oylar o join kulup.turlar t on t.id = o.tur_id where t.kapandi is null and o.uye_id = u.id))),
   ertelenen as (
-    insert into kulup.bildirimler (tur, baslik, govde, sayfa, haric, zaman, hedef, sonra)
-    select tur, baslik, govde, sayfa, haric, zaman, abone, now() + interval '8 seconds' from eslesen where acik and not gordu)
+    insert into kulup.bildirimler (kulup, tur, baslik, govde, sayfa, haric, zaman, hedef, sonra)
+    select kulup, tur, baslik, govde, sayfa, haric, zaman, abone, now() + interval '8 seconds' from eslesen where acik and not gordu)
   select coalesce(jsonb_agg(jsonb_build_object('id', abone, 'adres', adres, 'p256dh', p256dh, 'auth', auth,
-      'veri', jsonb_build_object('tur', tur, 'baslik', baslik, 'govde', govde, 'sayfa', sayfa)) order by id), '[]')
+      'veri', jsonb_build_object('tur', tur, 'baslik', baslik, 'govde', govde, 'sayfa', sayfa, 'kulup', kulup)) order by id), '[]')
   from eslesen where not acik and not gordu
 $$;
 
@@ -223,14 +266,15 @@ create or replace function kulup.turu_kapat(p_tur int, p_an timestamptz, p_yeni_
 language plpgsql set search_path = kulup, public as $$
 declare
   kazanan uuid;
-  sinir int;
+  a kulup.ayarlar;
   f record;
 begin
+  select * into a from kulup.ayarlar where id = (select kulup from kulup.turlar where id = p_tur);
   -- En çok oy; eşitlikte önerisi en uzun süredir seçilmeyen üye; o da eşitse eski öneri.
   select o.id into kazanan
   from kulup.oneriler o
   join kulup.oylar v on v.oneri_id = o.id and v.tur_id = p_tur
-  where o.durum = 'aday'
+  where o.durum = 'aday' and o.kulup = a.id
   group by o.id
   order by count(*) desc,
     (select max(s.secilme) from kulup.oneriler s where s.uye_id = o.uye_id and s.durum = 'secildi') asc nulls first,
@@ -239,51 +283,63 @@ begin
 
   if kazanan is null then return false; end if;
 
-  select bekleme_siniri into sinir from kulup.ayarlar;
   update kulup.oneriler set durum = 'secildi', secilme = p_an where id = kazanan;
   -- Tur başladıktan sonra önerilenler dahil, kalan adaylar bir tur beklemiş sayılır.
   update kulup.oneriler
      set bekleme = bekleme + 1,
-         durum = case when bekleme + 1 >= sinir then 'dustu' else 'aday' end
-   where durum = 'aday';
+         durum = case when bekleme + 1 >= a.bekleme_siniri then 'dustu' else 'aday' end
+   where durum = 'aday' and kulup = a.id;
   update kulup.turlar set kapandi = p_an where id = p_tur;
-  insert into kulup.turlar (baslangic, kapanis) values (p_an, p_yeni_kapanis);
+  insert into kulup.turlar (kulup, baslangic, kapanis) values (a.id, p_an, p_yeni_kapanis);
   select kulup.film_adi(fl.bilgi) as film, m.ad into f from kulup.oneriler o
     join kulup.filmler fl using (imdb_id) join kulup.uyeler m on m.id = o.uye_id where o.id = kazanan;
-  perform kulup.bildir('film', 'Haftanın filmi: ' || f.film, f.ad || ' önerdi, kulüp seçti. İzleyince puanını ver.', 'hafta', null);
+  perform kulup.bildir(a.id, 'film', kulup.secilen_adi(a) || ': ' || f.film,
+    f.ad || ' önerdi, kulüp seçti. ' || case a.tip when 'kitap' then 'Okuyunca' else 'İzleyince' end || ' puanını ver.', 'hafta', null);
   return true;
 end $$;
 
 -- Süresi dolan turu kapatır. Her istekte çağrılır; ayrı bir zamanlayıcı gerekmez.
-create or replace function kulup.tur_guncelle() returns kulup.turlar
+drop function if exists kulup.tur_guncelle();
+create or replace function kulup.tur_guncelle(p_kulup int) returns kulup.turlar
 language plpgsql set search_path = kulup, public as $$
 declare t kulup.turlar;
 begin
-  perform 1 from kulup.ayarlar for update;
-  select * into t from kulup.turlar where kapandi is null;
+  perform 1 from kulup.ayarlar where id = p_kulup for update;
+  select * into t from kulup.turlar where kulup = p_kulup and kapandi is null;
   if not found then
-    insert into kulup.turlar (kapanis) values (kulup.sonraki_kapanis(now())) returning * into t;
+    insert into kulup.turlar (kulup, kapanis) values (p_kulup, kulup.sonraki_kapanis(p_kulup, now())) returning * into t;
   elsif t.kapanis <= now() then
-    if not kulup.turu_kapat(t.id, t.kapanis, kulup.sonraki_kapanis(now())) then
-      update kulup.turlar set kapanis = kulup.sonraki_kapanis(now()), hatirlatildi = false where id = t.id;
+    if not kulup.turu_kapat(t.id, t.kapanis, kulup.sonraki_kapanis(p_kulup, now())) then
+      update kulup.turlar set kapanis = kulup.sonraki_kapanis(p_kulup, now()), hatirlatildi = false where id = t.id;
     end if;
-    select * into t from kulup.turlar where kapandi is null;
+    select * into t from kulup.turlar where kulup = p_kulup and kapandi is null;
   end if;
   return t;
 end $$;
 
--- Zamanlayıcı beş dakikada bir çağırır: oylamayı saatinde kapatır, son üç saatte hatırlatır.
+-- Zamanlayıcı beş dakikada bir çağırır: oylamayı saatinde kapatır, son üç saatte (aylıkta son gün) hatırlatır.
 create or replace function kulup.zamanli() returns void
 language plpgsql set search_path = kulup, public as $$
 declare
-  t kulup.turlar := kulup.tur_guncelle();
-  n int := (select count(*) from kulup.oneriler where durum = 'aday');
+  a kulup.ayarlar;
+  t kulup.turlar;
+  n int;
+  yerel timestamp;
+  uyandi boolean := false;
 begin
-  if not t.hatirlatildi and n > 0 and t.kapanis <= now() + interval '3 hours' then
-    update kulup.turlar set hatirlatildi = true where id = t.id;
-    perform kulup.bildir('hatirlatma', 'Oylama bitmek üzere',
-      'Kapanış saati ' || to_char(t.kapanis at time zone 'Europe/Istanbul', 'HH24.MI') || '. Henüz oy vermedin, ' || n || ' aday seni bekliyor.', 'adaylar', null);
-  elsif exists (select 1 from kulup.bildirimler) or not exists (select 1 from kulup.anahtarlar) then
+  for a in select * from kulup.ayarlar order by id loop
+    t := kulup.tur_guncelle(a.id);
+    n := (select count(*) from kulup.oneriler where kulup = a.id and durum = 'aday');
+    if not t.hatirlatildi and n > 0 and t.kapanis <= now() + (case a.donem when 'ay' then interval '24 hours' else interval '3 hours' end) then
+      update kulup.turlar set hatirlatildi = true where id = t.id;
+      yerel := t.kapanis at time zone 'Europe/Istanbul';
+      perform kulup.bildir(a.id, 'hatirlatma', case a.tip when 'kitap' then 'Kitap oylaması bitmek üzere' else 'Oylama bitmek üzere' end,
+        'Kapanış ' || case when a.donem = 'ay' then (array['pazar','pazartesi','salı','çarşamba','perşembe','cuma','cumartesi'])[extract(dow from yerel)::int + 1] || ' ' else 'saati ' end
+          || to_char(yerel, 'HH24.MI') || '. Henüz oy vermedin, ' || n || ' aday seni bekliyor.', 'adaylar', null);
+      uyandi := true;
+    end if;
+  end loop;
+  if not uyandi and (exists (select 1 from kulup.bildirimler) or not exists (select 1 from kulup.anahtarlar)) then
     perform kulup.uyandir();
   end if;
 end $$;
@@ -311,7 +367,7 @@ language sql stable set search_path = kulup, public as $$
          from kulup.puanlar p join kulup.uyeler u on u.id = p.uye_id where p.oneri_id = o.id) end,
     'ortalama', case when (b.var or not p_guncel)
         and (select count(*) from kulup.puanlar p where p.oneri_id = o.id)
-            >= least((select ortalama_esigi from kulup.ayarlar), (select count(*) from kulup.uyeler where aktif))
+            >= least((select ortalama_esigi from kulup.ayarlar where id = o.kulup), (select count(*) from kulup.uyeler where aktif and kulup = o.kulup))
       then (select round(avg(p.puan), 1) from kulup.puanlar p where p.oneri_id = o.id) end)
   from kulup.oneriler o
   join kulup.filmler f using (imdb_id)
@@ -327,15 +383,18 @@ declare
   a kulup.ayarlar;
   guncel uuid;
 begin
-  t := kulup.tur_guncelle();
-  select * into a from kulup.ayarlar;
-  select id into guncel from kulup.oneriler where durum = 'secildi' order by secilme desc limit 1;
+  t := kulup.tur_guncelle(u.kulup);
+  select * into a from kulup.ayarlar where id = u.kulup;
+  select id into guncel from kulup.oneriler where kulup = u.kulup and durum = 'secildi' order by secilme desc limit 1;
   return jsonb_build_object(
     'simdi', now(),
     'ben', jsonb_build_object('id', u.id, 'ad', u.ad, 'yonetici', u.yonetici),
-    'kulup', jsonb_build_object('ad', a.kulup_adi, 'davet', a.davet_kodu, 'gun', a.kapanis_gunu, 'saat', a.kapanis_saati,
+    -- Kitap kulübünü film kulübünün kurucusu açar; ötekiler böyle bir kulüp olup olmadığını buradan öğrenemez
+    'kurabilir', u.kulup = 1 and u.id = (select id from kulup.uyeler where kulup = 1 and aktif and yonetici order by katilma limit 1)
+      and not exists (select 1 from kulup.ayarlar where tip = 'kitap'),
+    'kulup', jsonb_build_object('id', a.id, 'tip', a.tip, 'donem', a.donem, 'ad', a.kulup_adi, 'davet', a.davet_kodu, 'gun', a.kapanis_gunu, 'saat', a.kapanis_saati,
       'oneriSiniri', a.oneri_siniri, 'oySiniri', a.oy_siniri, 'bekleme', a.bekleme_siniri, 'esik', a.ortalama_esigi),
-    'uyeler', (select jsonb_agg(jsonb_build_object('id', id, 'ad', ad, 'yonetici', yonetici) order by katilma) from kulup.uyeler where aktif),
+    'uyeler', (select jsonb_agg(jsonb_build_object('id', id, 'ad', ad, 'yonetici', yonetici) order by katilma) from kulup.uyeler where aktif and kulup = u.kulup),
     'kapanis', t.kapanis,
     'bildirim', jsonb_build_object('anahtar', (select acik from kulup.anahtarlar), 'tercih', coalesce(
       (select jsonb_build_object('film', c.film, 'hatirlatma', c.hatirlatma, 'mesaj', c.mesaj, 'oneri', c.oneri) from kulup.tercihler c where c.uye_id = u.id),
@@ -351,10 +410,10 @@ begin
         join kulup.uyeler m on m.id = o.uye_id
         cross join lateral (select count(*) as oy, coalesce(bool_or(y.uye_id = u.id), false) as oyum
                               from kulup.oylar y where y.oneri_id = o.id and y.tur_id = t.id) v
-        where o.durum = 'aday') x), '[]'),
+        where o.durum = 'aday' and o.kulup = u.kulup) x), '[]'),
     'izlenenler', coalesce((
       select jsonb_agg(kulup.film_json(o.id, u.id, false) order by o.secilme desc)
-      from kulup.oneriler o where o.durum = 'secildi' and o.id is distinct from guncel), '[]'));
+      from kulup.oneriler o where o.kulup = u.kulup and o.durum = 'secildi' and o.id is distinct from guncel), '[]'));
 end $$;
 
 -- ---------- Uygulamanın çağırdığı işlevler ----------
@@ -367,14 +426,15 @@ declare
   v_ad text := btrim(regexp_replace(coalesce(p_ad, ''), '\s+', ' ', 'g'));
   v_token text;
 begin
-  select * into a from kulup.ayarlar for update;
-  if upper(regexp_replace(coalesce(p_davet, ''), '\s', '', 'g')) <> a.davet_kodu then
+  -- Hangi kulübe girileceğini davet kodu belirler
+  select * into a from kulup.ayarlar where davet_kodu = upper(regexp_replace(coalesce(p_davet, ''), '\s', '', 'g')) for update;
+  if not found then
     return jsonb_build_object('hata', 'Davet kodu yanlış.');
   end if;
   if length(v_ad) not between 2 and 24 then return jsonb_build_object('hata', 'Adın 2 ile 24 harf arasında olmalı.'); end if;
   if coalesce(p_pin, '') !~ '^[0-9]{4}$' then return jsonb_build_object('hata', 'PIN 4 rakamdan oluşmalı.'); end if;
 
-  select * into u from kulup.uyeler where aktif and kulup.sade(ad) = kulup.sade(v_ad);
+  select * into u from kulup.uyeler where kulup = a.id and aktif and kulup.sade(ad) = kulup.sade(v_ad);
   if found then
     if u.kilit > now() then
       return jsonb_build_object('hata', 'Çok fazla yanlış deneme oldu. 15 dakika sonra yeniden dene.');
@@ -389,14 +449,38 @@ begin
       update kulup.uyeler set hatali = 0, kilit = null where id = u.id;
     end if;
   else
-    insert into kulup.uyeler (ad, pin_ozeti, yonetici)
-    values (v_ad, extensions.crypt(p_pin, extensions.gen_salt('bf')), not exists (select 1 from kulup.uyeler where aktif and yonetici))
+    insert into kulup.uyeler (kulup, ad, pin_ozeti, yonetici)
+    values (a.id, v_ad, extensions.crypt(p_pin, extensions.gen_salt('bf')), not exists (select 1 from kulup.uyeler where kulup = a.id and aktif and yonetici))
     returning * into u;
   end if;
 
   v_token := encode(extensions.gen_random_bytes(24), 'hex');
   insert into kulup.oturumlar (ozet, uye_id) values (encode(extensions.digest(v_token, 'sha256'), 'hex'), u.id);
-  return jsonb_build_object('token', v_token);
+  return jsonb_build_object('token', v_token, 'kulup', a.id, 'tip', a.tip);
+end $$;
+
+-- Davet linkini açan kişi hangi kulübe çağrıldığını görsün. Kodu bilmeyen bir şey öğrenemez.
+create or replace function public.fk_davet(p_davet text) returns jsonb
+language sql stable security definer set search_path = kulup, public, extensions as $$
+  select jsonb_build_object('ad', kulup_adi, 'tip', tip) from kulup.ayarlar where davet_kodu = upper(regexp_replace(coalesce(p_davet, ''), '\s', '', 'g'))
+$$;
+
+-- Film kulübünün kurucusu kitap kulübünü açar ve aynı ad ve PIN'le onun kurucusu olur. Başka kimse kendiliğinden eklenmez.
+create or replace function public.fk_kitap_kur(p_token text) returns jsonb
+language plpgsql security definer set search_path = kulup, public, extensions as $$
+declare
+  u kulup.uyeler := kulup.uye_bul(p_token);
+  k int;
+  y uuid;
+  v_token text := encode(extensions.gen_random_bytes(24), 'hex');
+begin
+  perform 1 from kulup.ayarlar where id = 1 for update;
+  if not coalesce((kulup.durum_json(u) ->> 'kurabilir')::boolean, false) then raise exception 'Kitap kulübünü yalnızca kurucu yönetici, bir kez açabilir.'; end if;
+  insert into kulup.ayarlar (id, kulup_adi, davet_kodu, tip, donem, bekleme_siniri)
+  values ((select max(id) + 1 from kulup.ayarlar), 'Kitap Kulübü', kulup.rastgele_kod(), 'kitap', 'ay', 3) returning id into k;
+  insert into kulup.uyeler (kulup, ad, pin_ozeti, yonetici) values (k, u.ad, u.pin_ozeti, true) returning id into y;
+  insert into kulup.oturumlar (ozet, uye_id) values (encode(extensions.digest(v_token, 'sha256'), 'hex'), y);
+  return jsonb_build_object('token', v_token, 'kulup', k, 'tip', 'kitap');
 end $$;
 
 create or replace function public.fk_durum(p_token text) returns jsonb
@@ -414,38 +498,81 @@ create or replace function public.fk_oner(p_token text, p_film jsonb, p_aciklama
 language plpgsql security definer set search_path = kulup, public, extensions as $$
 declare
   u kulup.uyeler := kulup.uye_bul(p_token);
-  v_id text := p_film ->> 'imdb';
+  a kulup.ayarlar;
+  kitap boolean;
+  v_id text := coalesce(p_film ->> 'imdb', '');
+  v_ad text := left(btrim(coalesce(p_film ->> 'ad', '')), 200);
+  v_yazar text := left(btrim(coalesce(p_film ->> 'yazar', '')), 200);
+  v_kapak text := p_film ->> 'kapak';
+  v_resim text := p_film ->> 'kapakVeri';
   v_bilgi jsonb;
   v_durum text;
 begin
-  perform kulup.tur_guncelle();
-  if coalesce(v_id, '') !~ '^tt[0-9]{5,10}$' or coalesce(btrim(p_film ->> 'ad'), '') = '' then raise exception 'Film bilgisi eksik.'; end if;
-  select durum into v_durum from kulup.oneriler where imdb_id = v_id and durum in ('aday', 'secildi');
-  if v_durum = 'aday' then raise exception 'Bu film zaten adaylar arasında.'; end if;
-  if v_durum = 'secildi' then raise exception 'Kulüp bu filmi zaten seçti.'; end if;
-  if (select count(*) from kulup.oneriler where uye_id = u.id and durum = 'aday') >= (select oneri_siniri from kulup.ayarlar) then
-    raise exception 'Öneri hakkın doldu. Yeni film için önce bir önerini geri çek.';
+  perform kulup.tur_guncelle(u.kulup);
+  select * into a from kulup.ayarlar where id = u.kulup;
+  kitap := a.tip = 'kitap';
+  if v_ad = '' or v_id !~ (case when kitap then '^(OL[0-9]{1,12}W|g[A-Za-z0-9_-]{6,20}|k[0-9a-f]{16})$' else '^tt[0-9]{5,10}$' end) then
+    raise exception '%', case when kitap then 'Kitap bilgisi eksik.' else 'Film bilgisi eksik.' end;
+  end if;
+  if kitap and v_yazar = '' then raise exception 'Kitabın yazarını da yaz.'; end if;
+  -- Aynı kitap başka bir baskıyla ya da linkle yeniden gelebilir; ad ve yazar soyadı da karşılaştırılır
+  select o.durum into v_durum from kulup.oneriler o join kulup.filmler f using (imdb_id)
+   where o.kulup = u.kulup and o.durum in ('aday', 'secildi') and (o.imdb_id = v_id or kitap
+     and kulup.sade(f.bilgi ->> 'ad') = kulup.sade(v_ad)
+     and kulup.sade(substring(f.bilgi ->> 'yazar' from '\S+$')) = kulup.sade(substring(v_yazar from '\S+$')))
+   order by o.durum limit 1;
+  if v_durum = 'aday' then raise exception '%', case when kitap then 'Bu kitap zaten adaylar arasında.' else 'Bu film zaten adaylar arasında.' end; end if;
+  if v_durum = 'secildi' then raise exception '%', case when kitap then 'Kulüp bu kitabı zaten seçti.' else 'Kulüp bu filmi zaten seçti.' end; end if;
+  if (select count(*) from kulup.oneriler where uye_id = u.id and durum = 'aday') >= a.oneri_siniri then
+    raise exception 'Öneri hakkın doldu. Yenisi için önce bir önerini geri çek.';
   end if;
 
-  v_bilgi := jsonb_strip_nulls(jsonb_build_object(
-    'ad', left(btrim(p_film ->> 'ad'), 200),
-    'trAd', nullif(left(btrim(p_film ->> 'trAd'), 200), ''),
-    'yil', left(p_film ->> 'yil', 12), 'sure', left(p_film ->> 'sure', 20),
-    'tur', left(p_film ->> 'tur', 120), 'yonetmen', left(p_film ->> 'yonetmen', 200),
-    'oyuncular', left(p_film ->> 'oyuncular', 300), 'ozet', left(p_film ->> 'ozet', 2000),
-    'imdbPuan', left(p_film ->> 'imdbPuan', 5)));
+  if kitap then
+    if v_resim is not null and (length(v_resim) > 140000 or v_resim !~ '^data:image/jpeg;base64,[A-Za-z0-9+/]+=*$') then
+      raise exception 'Kapak fotoğrafı kaydedilemedi. Başka bir fotoğraf dene.';
+    end if;
+    -- Kapak yalnızca bilinen kitap sitelerinden gösterilir
+    if v_kapak !~ '^https://(covers\.openlibrary\.org|books\.google\.com|([a-z0-9-]+\.)?1k-cdn\.com|m\.media-amazon\.com|i\.gr-assets\.com|[a-z0-9-]+\.idefix\.com)/[^[:space:]"''<>()\\]+$' or length(v_kapak) > 600 then v_kapak := null; end if;
+    v_bilgi := jsonb_strip_nulls(jsonb_build_object('ad', v_ad, 'yazar', v_yazar,
+      'yil', nullif(left(p_film ->> 'yil', 12), ''), 'sayfa', substring(p_film ->> 'sayfa' from '^[0-9]{1,5}$'),
+      'yayinevi', nullif(left(p_film ->> 'yayinevi', 120), ''), 'isbn', substring(p_film ->> 'isbn' from '^[0-9]{9,13}X?$'),
+      'ozet', nullif(left(p_film ->> 'ozet', 2000), ''),
+      'link', substring(left(p_film ->> 'link', 400) from '^https://(?:www\.)?(?:1000kitap|goodreads|idefix)\.com/[^[:space:]"''<>]+$'),
+      'kapak', case when v_resim is not null then 'foto' else v_kapak end));
+  else
+    v_bilgi := jsonb_strip_nulls(jsonb_build_object(
+      'ad', v_ad,
+      'trAd', nullif(left(btrim(p_film ->> 'trAd'), 200), ''),
+      'yil', left(p_film ->> 'yil', 12), 'sure', left(p_film ->> 'sure', 20),
+      'tur', left(p_film ->> 'tur', 120), 'yonetmen', left(p_film ->> 'yonetmen', 200),
+      'oyuncular', left(p_film ->> 'oyuncular', 300), 'ozet', left(p_film ->> 'ozet', 2000),
+      'imdbPuan', left(p_film ->> 'imdbPuan', 5)));
+  end if;
   insert into kulup.filmler values (v_id, v_bilgi) on conflict (imdb_id) do update set bilgi = excluded.bilgi;
-  insert into kulup.oneriler (imdb_id, uye_id, aciklama) values (v_id, u.id, nullif(left(btrim(p_aciklama), 280), ''));
-  perform kulup.bildir('oneri', 'Yeni öneri: ' || kulup.film_adi(v_bilgi), u.ad || coalesce(': ' || nullif(btrim(p_aciklama), ''), ' bu filmi önerdi.'), 'adaylar', u.id);
+  if kitap and v_resim is not null then
+    insert into kulup.kapaklar values (v_id, v_resim) on conflict (imdb_id) do update set veri = excluded.veri;
+  end if;
+  insert into kulup.oneriler (kulup, imdb_id, uye_id, aciklama) values (u.kulup, v_id, u.id, nullif(left(btrim(p_aciklama), 280), ''));
+  perform kulup.bildir(u.kulup, 'oneri', 'Yeni öneri: ' || kulup.film_adi(v_bilgi),
+    u.ad || coalesce(': ' || nullif(btrim(p_aciklama), ''), case when kitap then ' bu kitabı önerdi.' else ' bu filmi önerdi.' end), 'adaylar', u.id);
   return kulup.durum_json(u);
+end $$;
+
+-- Telefonla çekilen kapak; durumla birlikte sürekli taşınmasın diye ayrıca ve bir kez istenir
+create or replace function public.fk_kapak(p_token text, p_id text) returns text
+language plpgsql stable security definer set search_path = kulup, public, extensions as $$
+declare u kulup.uyeler := kulup.uye_bul(p_token);
+begin
+  return (select k.veri from kulup.kapaklar k where k.imdb_id = p_id
+    and exists (select 1 from kulup.oneriler o where o.imdb_id = p_id and o.kulup = u.kulup));
 end $$;
 
 create or replace function public.fk_geri_cek(p_token text, p_oneri uuid) returns jsonb
 language plpgsql security definer set search_path = kulup, public, extensions as $$
 declare u kulup.uyeler := kulup.uye_bul(p_token);
 begin
-  perform kulup.tur_guncelle();
-  update kulup.oneriler set durum = 'geri' where id = p_oneri and durum = 'aday' and (uye_id = u.id or u.yonetici);
+  perform kulup.tur_guncelle(u.kulup);
+  update kulup.oneriler set durum = 'geri' where id = p_oneri and kulup = u.kulup and durum = 'aday' and (uye_id = u.id or u.yonetici);
   if not found then raise exception 'Bu öneri artık geri çekilemez.'; end if;
   delete from kulup.oylar where oneri_id = p_oneri;
   return kulup.durum_json(u);
@@ -455,17 +582,17 @@ create or replace function public.fk_oy(p_token text, p_oneri uuid, p_ver boolea
 language plpgsql security definer set search_path = kulup, public, extensions as $$
 declare
   u kulup.uyeler := kulup.uye_bul(p_token);
-  t kulup.turlar := kulup.tur_guncelle();
+  t kulup.turlar := kulup.tur_guncelle(u.kulup);
 begin
   if not p_ver then
     delete from kulup.oylar where tur_id = t.id and oneri_id = p_oneri and uye_id = u.id;
   else
-    if not exists (select 1 from kulup.oneriler where id = p_oneri and durum = 'aday') then
-      raise exception 'Bu film artık aday değil.';
+    if not exists (select 1 from kulup.oneriler where id = p_oneri and kulup = u.kulup and durum = 'aday') then
+      raise exception 'Bu öneri artık aday değil.';
     end if;
     if (select count(*) from kulup.oylar where tur_id = t.id and uye_id = u.id and oneri_id <> p_oneri)
-        >= (select oy_siniri from kulup.ayarlar) then
-      raise exception 'Bu haftaki oylarının hepsini kullandın. Önce birini geri al.';
+        >= (select oy_siniri from kulup.ayarlar where id = u.kulup) then
+      raise exception 'Bu oylamadaki oylarının hepsini kullandın. Önce birini geri al.';
     end if;
     insert into kulup.oylar values (t.id, p_oneri, u.id) on conflict do nothing;
   end if;
@@ -476,10 +603,10 @@ create or replace function public.fk_puanla(p_token text, p_oneri uuid, p_puan i
 language plpgsql security definer set search_path = kulup, public, extensions as $$
 declare u kulup.uyeler := kulup.uye_bul(p_token);
 begin
-  perform kulup.tur_guncelle();
+  perform kulup.tur_guncelle(u.kulup);
   if p_puan is null or p_puan not between 1 and 10 then raise exception 'Puan 1 ile 10 arasında olmalı.'; end if;
-  if not exists (select 1 from kulup.oneriler where id = p_oneri and durum = 'secildi') then
-    raise exception 'Yalnızca kulübün seçtiği filmler puanlanabilir.';
+  if not exists (select 1 from kulup.oneriler where id = p_oneri and kulup = u.kulup and durum = 'secildi') then
+    raise exception 'Yalnızca kulübün seçtikleri puanlanabilir.';
   end if;
   insert into kulup.puanlar (oneri_id, uye_id, puan, yorum)
   values (p_oneri, u.id, p_puan, nullif(left(btrim(p_yorum), 1000), ''))
@@ -495,8 +622,8 @@ declare
   izledi boolean := exists (select 1 from kulup.puanlar where oneri_id = p_oneri and uye_id = u.id);
   v_surum text;
 begin
-  if not exists (select 1 from kulup.oneriler where id = p_oneri and durum = 'secildi') then
-    raise exception 'Sohbet yalnızca kulübün seçtiği filmlerde açılır.';
+  if not exists (select 1 from kulup.oneriler where id = p_oneri and kulup = u.kulup and durum = 'secildi') then
+    raise exception 'Sohbet yalnızca kulübün seçtiklerinde açılır.';
   end if;
   select count(*) || '-' || coalesce(max(id), 0) || '-' || izledi into v_surum from kulup.mesajlar where oneri_id = p_oneri;
   if v_surum = p_surum then return jsonb_build_object('surum', v_surum); end if;
@@ -532,15 +659,15 @@ begin
   if (select count(*) from kulup.mesajlar where uye_id = u.id and zaman > now() - interval '30 seconds') >= 10 then
     raise exception 'Çok hızlı yazıyorsun, birkaç saniye bekle.';
   end if;
-  if not exists (select 1 from kulup.oneriler where id = p_oneri and durum = 'secildi') then
-    raise exception 'Sohbet yalnızca kulübün seçtiği filmlerde açılır.';
+  if not exists (select 1 from kulup.oneriler where id = p_oneri and kulup = u.kulup and durum = 'secildi') then
+    raise exception 'Sohbet yalnızca kulübün seçtiklerinde açılır.';
   end if;
   insert into kulup.mesajlar (oneri_id, uye_id, metin, spoiler, yanit_id) values (p_oneri, u.id, v_metin, coalesce(p_spoiler, false),
     (select id from kulup.mesajlar where id = p_yanit and oneri_id = p_oneri));   -- yanıtlanan bu arada silindiyse düz mesaj olur
-  perform kulup.bildir('mesaj',
+  perform kulup.bildir(u.kulup, 'mesaj',
     u.ad || ' (' || (select kulup.film_adi(f.bilgi) from kulup.oneriler o join kulup.filmler f using (imdb_id) where o.id = p_oneri) || ')',
     case when p_spoiler then 'Spoiler içeren bir mesaj yazdı.' else v_metin end,
-    case when p_oneri = (select id from kulup.oneriler where durum = 'secildi' order by secilme desc limit 1) then 'hafta' else 'izlenenler' end, u.id);
+    case when p_oneri = (select id from kulup.oneriler where kulup = u.kulup and durum = 'secildi' order by secilme desc limit 1) then 'hafta' else 'izlenenler' end, u.id);
   return kulup.mesaj_json(u, p_oneri, null);
 end $$;
 
@@ -550,7 +677,8 @@ declare
   u kulup.uyeler := kulup.uye_bul(p_token);
   v_oneri uuid;
 begin
-  delete from kulup.mesajlar where id = p_mesaj and (uye_id = u.id or u.yonetici) returning oneri_id into v_oneri;
+  delete from kulup.mesajlar where id = p_mesaj
+    and (uye_id = u.id or u.yonetici and oneri_id in (select id from kulup.oneriler where kulup = u.kulup)) returning oneri_id into v_oneri;
   if v_oneri is null then raise exception 'Bu mesajı silemezsin.'; end if;
   return kulup.mesaj_json(u, v_oneri, null);
 end $$;
@@ -563,7 +691,7 @@ declare
   hedef uuid;
 begin
   if not u.yonetici then raise exception 'Bunu yalnızca yönetici yapabilir.'; end if;
-  t := kulup.tur_guncelle();
+  t := kulup.tur_guncelle(u.kulup);
 
   if p_islem = 'ayar' then
     update kulup.ayarlar set
@@ -571,23 +699,26 @@ begin
       kapanis_gunu = coalesce((p_veri ->> 'gun')::int, kapanis_gunu),
       kapanis_saati = coalesce((p_veri ->> 'saat')::int, kapanis_saati),
       oneri_siniri = coalesce((p_veri ->> 'oneriSiniri')::int, oneri_siniri),
-      oy_siniri = coalesce((p_veri ->> 'oySiniri')::int, oy_siniri)
-    where id = 1;   -- Supabase, WHERE'siz güncellemeyi API'den gelen isteklerde reddeder
-    if p_veri ? 'gun' or p_veri ? 'saat' then
-      update kulup.turlar set kapanis = kulup.sonraki_kapanis(now()), hatirlatildi = false where id = t.id;
+      oy_siniri = coalesce((p_veri ->> 'oySiniri')::int, oy_siniri),
+      donem = coalesce(p_veri ->> 'donem', donem)
+    where id = u.kulup;   -- Supabase, WHERE'siz güncellemeyi API'den gelen isteklerde reddeder
+    if p_veri ?| array['gun', 'saat', 'donem'] then
+      update kulup.turlar set kapanis = kulup.sonraki_kapanis(u.kulup, now()), hatirlatildi = false where id = t.id;
     end if;
   elsif p_islem = 'simdi_kapat' then
-    -- Yeni tur en az iki gün sürsün diye bir sonraki kapanış ona göre seçilir.
-    if not kulup.turu_kapat(t.id, now(), kulup.sonraki_kapanis(now() + interval '2 days')) then
+    -- Yeni tur çok kısa kalmasın: en az iki gün, aylık kulüpte en az yirmi gün
+    if not kulup.turu_kapat(t.id, now(), kulup.sonraki_kapanis(u.kulup,
+        now() + case (select donem from kulup.ayarlar where id = u.kulup) when 'ay' then interval '20 days' else interval '2 days' end)) then
       raise exception 'Henüz hiç oy yok, oylama kapatılamaz.';
     end if;
   elsif p_islem = 'davet_yenile' then
-    update kulup.ayarlar set davet_kodu = kulup.rastgele_kod() where id = 1;
+    update kulup.ayarlar set davet_kodu = kulup.rastgele_kod() where id = u.kulup;
   elsif p_islem in ('pin_sifirla', 'uye_cikar', 'yonetici_yap', 'yonetici_al') then
-    hedef := (p_veri ->> 'uye')::uuid;
+    select id into hedef from kulup.uyeler where id = (p_veri ->> 'uye')::uuid and kulup = u.kulup;
+    if hedef is null then raise exception 'Üye bulunamadı.'; end if;
     if hedef = u.id then raise exception 'Bunu kendin için yapamazsın.'; end if;
     -- Sonradan atanan yöneticiler kurucuyu (en eski yönetici) değiştiremez; kulüp yöneticisiz kalmaz.
-    if hedef = (select id from kulup.uyeler where aktif and yonetici order by katilma limit 1) then
+    if hedef = (select id from kulup.uyeler where kulup = u.kulup and aktif and yonetici order by katilma limit 1) then
       raise exception 'Kurucu yönetici için bu işlem yapılamaz.';
     end if;
     if p_islem in ('yonetici_yap', 'yonetici_al') then
@@ -620,9 +751,11 @@ begin
      or p_p256dh !~ '^[A-Za-z0-9_-]{87}$' or p_auth !~ '^[A-Za-z0-9_-]{22}$' then
     raise exception 'Bu tarayıcının bildirimleri desteklenmiyor.';
   end if;
+  -- Telefonda bu kulübün başka bir üyesi açıktıysa onun kaydı kalkar
+  delete from kulup.aboneler where adres = p_adres and uye_id in (select id from kulup.uyeler where kulup = u.kulup and id <> u.id);
   insert into kulup.aboneler (uye_id, adres, p256dh, auth, oturum)
   values (u.id, p_adres, p_p256dh, p_auth, encode(extensions.digest(p_token, 'sha256'), 'hex'))
-  on conflict (adres) do update set uye_id = excluded.uye_id, p256dh = excluded.p256dh, auth = excluded.auth, oturum = excluded.oturum;
+  on conflict (adres, uye_id) do update set p256dh = excluded.p256dh, auth = excluded.auth, oturum = excluded.oturum;
   delete from kulup.aboneler where uye_id = u.id
     and id not in (select id from kulup.aboneler where uye_id = u.id order by eklenme desc limit 10);
 end $$;
@@ -652,12 +785,12 @@ end $$;
 
 revoke all on all tables in schema kulup from public;
 revoke all on all functions in schema kulup from public;
-revoke all on function public.fk_katil(text, text, text), public.fk_durum(text), public.fk_cikis(text),
+revoke all on function public.fk_katil(text, text, text), public.fk_davet(text), public.fk_kitap_kur(text), public.fk_kapak(text, text), public.fk_durum(text), public.fk_cikis(text),
   public.fk_oner(text, jsonb, text), public.fk_geri_cek(text, uuid), public.fk_oy(text, uuid, boolean),
   public.fk_puanla(text, uuid, int, text), public.fk_yonet(text, text, jsonb),
   public.fk_mesajlar(text, uuid, text), public.fk_mesaj_yaz(text, uuid, text, boolean, bigint), public.fk_mesaj_sil(text, bigint),
   public.fk_abone(text, text, text, text), public.fk_abone_sil(text, text), public.fk_tercih(text, text, boolean) from public;
-grant execute on function public.fk_katil(text, text, text), public.fk_durum(text), public.fk_cikis(text),
+grant execute on function public.fk_katil(text, text, text), public.fk_davet(text), public.fk_kitap_kur(text), public.fk_kapak(text, text), public.fk_durum(text), public.fk_cikis(text),
   public.fk_oner(text, jsonb, text), public.fk_geri_cek(text, uuid), public.fk_oy(text, uuid, boolean),
   public.fk_puanla(text, uuid, int, text), public.fk_yonet(text, text, jsonb),
   public.fk_mesajlar(text, uuid, text), public.fk_mesaj_yaz(text, uuid, text, boolean, bigint), public.fk_mesaj_sil(text, bigint),
@@ -680,4 +813,4 @@ notify pgrst, 'reload schema';
 
 select davet_kodu as "Davet kodunuz",
   case when (select count(*) from pg_extension where extname in ('pg_net', 'pg_cron')) = 2 then 'kuruldu' else 'KURULAMADI' end as "Zamanlayıcı"
-from kulup.ayarlar;
+from kulup.ayarlar where id = 1;

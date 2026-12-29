@@ -1,6 +1,7 @@
 // Film Kulübü bildirim göndericisi (Supabase Edge Function, adı: bildirim)
-// İstekten hiçbir bilgi almaz; bekleyen bildirimleri veritabanından çeker, bu yüzden adresi bilen biri
+// Bildirim için istekten hiçbir bilgi almaz; bekleyenleri veritabanından çeker, bu yüzden adresi bilen biri
 // çağırsa da bir şey elde edemez ya da gönderemez. "Verify JWT" kapalı olmalıdır.
+// İkinci işi: üyenin yapıştırdığı kitap linkinin adını, yazarını ve kapağını okur (aşağıda "Kitap linki").
 import postgres from 'npm:postgres@3.4.7';
 
 const KONU = 'https://isabulbul.github.io/filmkulup/';
@@ -87,7 +88,79 @@ async function gonder(is: Is, k: { acik: string; gizli: JsonWebKey }) {
   }
 }
 
-Deno.serve(async () => {
+// ---------- Kitap linki ----------
+// Yalnızca giriş yapmış üyeye ve yalnızca bu sitelere çalışır; başka adrese istek atmaz.
+
+const SITELER = /^(www\.)?(1000kitap|goodreads|idefix)\.com$/;
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type, apikey, authorization', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+const siteMi = (u: URL) => u.protocol === 'https:' && !u.port && !u.username && SITELER.test(u.hostname);
+
+const HTML: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+const metin = (s: unknown) => String(s ?? '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '')
+  .replace(/&(#x?[0-9a-f]+|\w+);/gi, (t, k) => k[0] === '#' ? String.fromCodePoint(Math.min(0x10ffff, parseInt(k.replace(/^#x?/i, ''), /^#x/i.test(k) ? 16 : 10) || 32)) : HTML[k.toLowerCase()] ?? t)
+  .replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+
+async function sayfaOku(link: string): Promise<{ html: string; adres: string }> {
+  let u = new URL(link);
+  for (let i = 0; i < 5; i++) {
+    if (!siteMi(u)) throw new Error('site');
+    const y = await fetch(u, { redirect: 'manual', signal: AbortSignal.timeout(12000),
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; FilmKulubu/1.0; +' + KONU + ')', Accept: 'text/html', 'Accept-Language': 'tr' } });
+    const yon = y.headers.get('location');
+    if (y.status >= 300 && y.status < 400 && yon) { await y.body?.cancel(); u = new URL(yon, u); continue; }
+    if (!y.ok || !y.body) { await y.body?.cancel(); throw new Error('yanıt ' + y.status); }
+    const p: Uint8Array[] = []; let n = 0;
+    for await (const x of y.body) { p.push(x); n += x.length; if (n > 1_500_000) break; }
+    return { html: new TextDecoder().decode(birlestir(...p)), adres: u.origin + u.pathname };
+  }
+  throw new Error('yönlendirme');
+}
+
+function kitapOku(html: string, adres: string) {
+  // deno-lint-ignore no-explicit-any
+  let k: any = null;
+  for (const m of html.matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
+    try { for (const x of [JSON.parse(m[1])].flat().flatMap((o) => o?.['@graph'] ?? [o])) if ([x?.['@type']].flat().includes('Book')) k ??= x; } catch { /* bozuk blok atlanır */ }
+  }
+  const meta = (ad: string) => metin(html.match(new RegExp(`<meta[^>]*(?:property|name)="${ad}"[^>]*content="([^"]*)"`, 'i'))?.[1]);
+  const goodreads = adres.includes('goodreads.com'), binKitap = adres.includes('1000kitap.com');
+  if (!k && !(binKitap && meta('og:type') === 'book')) return null;
+  const [bAd, bYazar] = binKitap ? meta('og:title').replace(/\s*-\s*1000Kitap$/i, '').split(/\s+-\s+(?=[^-]+$)/) : [];
+  const yazar = [k?.author].flat().map((a) => metin(typeof a === 'string' ? a : a?.name)).filter(Boolean).slice(0, 3).join(', ') || bYazar || '';
+  // Goodreads ve idefix açıklamayı kısaltılmış ya da reklam metni olarak verir
+  const uzun = goodreads ? metin(html.match(/data-testid="description"[\s\S]*?<span class="Formatted">([\s\S]*?)<\/span>/)?.[1]) : binKitap ? metin(k?.description) || meta('og:description') : '';
+  const resim = [k?.image].flat()[0];
+  const isbn = String(k?.isbn || k?.gtin13 || meta('book:isbn')).replace(/[^0-9X]/g, '');
+  return {
+    ad: (metin(k?.name) || bAd || meta('og:title')).slice(0, 200), yazar: yazar.slice(0, 200), kapak: metin(typeof resim === 'string' ? resim : resim?.url) || meta('og:image'),
+    sayfa: String(k?.numberOfPages ?? '').match(/\d+/)?.[0] ?? '', yayinevi: metin(k?.publisher?.name ?? k?.publisher).slice(0, 120),
+    yil: String(k?.datePublished ?? '').match(/\d{4}/)?.[0] ?? '', isbn, ozet: uzun.slice(0, 2000), link: adres,
+  };
+}
+
+async function linkIsi(b: { link: string; token: string }) {
+  const yanit = (v: unknown) => Response.json(v, { headers: CORS });
+  try { await sql`select id from kulup.uye_bul(${String(b.token ?? '')})`; } catch { return yanit({ hata: 'Oturumun kapanmış, yeniden giriş yap.' }); }
+  let u: URL;
+  try { u = new URL(String(b.link).trim()); if (u.protocol === 'http:') u.protocol = 'https:'; if (!siteMi(u)) throw 0; } catch {
+    return yanit({ hata: 'Bu link okunamıyor. 1000Kitap, Goodreads ya da idefix linki yapıştır.' });
+  }
+  try {
+    const { html, adres } = await sayfaOku(u.href);
+    const kitap = kitapOku(html, adres);
+    return yanit(kitap?.ad ? { kitap } : { hata: 'Bu sayfa bir kitap sayfası değil. Kitabın kendi sayfasının linkini yapıştır.' });
+  } catch (e) {
+    console.error('link okunamadı', u.host, String(e));
+    return yanit({ hata: 'Site yanıt vermedi. Başka bir siteden link dene ya da kitabı elle ekle.' });
+  }
+}
+
+Deno.serve(async (istek) => {
+  if (istek.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+  if (istek.method === 'POST') {
+    const b = await istek.json().catch(() => null);
+    if (b?.link) return await linkIsi(b);
+  }
   try {
     const k = await anahtarlar();
     let giden = 0, toplam = 0;
