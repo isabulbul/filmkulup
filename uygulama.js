@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261229085643';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261229090124';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
