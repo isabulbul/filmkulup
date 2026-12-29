@@ -44,5 +44,5 @@ Aynı uygulamada ikinci bir kulüp olarak çalışır; üyeleri, davet kodu, yö
 
 - Arama: Open Library ve Google Kitaplar (`kitap.js`), anahtar gerekmez.
 - Linkle ekleme: 1000Kitap, Goodreads ve idefix sayfalarını `bildirim` işlevi okur. Bu yüzden `bildirim/index.ts` değiştiğinde Supabase'deki işlev de güncellenmelidir.
-- Geniş arama: kataloglarda çıkmayan kitabı aynı işlev [Firecrawl](https://firecrawl.dev) ile 1000Kitap ve Goodreads'te arar. Ücretsiz hesaptan alınan anahtar Supabase'de Edge Functions > Secrets bölümüne `FIRECRAWL_KEY` adıyla girilir; bu depoya yazılmaz. Anahtar yoksa hesapsız çalışır ama günlük sınıra takılabilir.
+- Geniş arama: kataloglarda çıkmayan kitabı aynı işlev [Firecrawl](https://firecrawl.dev) ile Goodreads ve 1000Kitap'ta arar; ikisinde de varsa link Goodreads'e gider, kapak ve açıklama 1000Kitap'tan gelir. Her geniş arama 4 kredidir. Ücretsiz hesaptan alınan anahtar Supabase'de Edge Functions > Secrets bölümüne `FIRECRAWL_KEY` adıyla girilir; bu depoya yazılmaz. Anahtar yoksa hesapsız çalışır ama günlük sınıra takılabilir.
 - Elle eklenen kapak fotoğrafları `kulup.kapaklar` tablosunda durur.

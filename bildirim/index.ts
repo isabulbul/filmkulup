@@ -160,55 +160,79 @@ async function linkIsi(b: { link: string; token: string }) {
 }
 
 // ---------- Geniş arama ----------
-// Arama servisi yalnızca 1000Kitap ve Goodreads sayfalarını döndürür. Bilgiler 1000Kitap sayfasından okunur;
-// kitap orada yoksa Goodreads'in arama sonucundaki ad ve yazar kullanılır, Goodreads sayfası açılmaz.
+// Goodreads ve 1000Kitap birlikte aranır; ikisinde de varsa kitabın linki Goodreads olur, kapağı ve açıklaması
+// 1000Kitap sayfasından tamamlanır. Goodreads'in yalnızca arama sonucundaki ad ve yazar kullanılır, sayfası açılmaz.
 
 const sade = (s: unknown) => String(s ?? '').toLocaleLowerCase('tr').replace(/ı/g, 'i').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const BAGLAC = new Set(['bir', 've', 'ile', 'the', 'of', 'and', 'da', 'de']);
-// Aranan sözcüklerin en az üçte ikisi geçmelidir; yazım yanlışına pay bırakır, ilgisiz kitabı eler
-const uyar = (q: string, s: string) => {
+// Aranan sözcüklerin ne kadarı geçiyor (0-1); bağlaçlar sayılmaz
+const uyum = (q: string, s: string) => {
   const m = sade(s), hepsi = sade(q).split(' ').filter((x) => x.length > 1), k = hepsi.some((x) => !BAGLAC.has(x)) ? hepsi.filter((x) => !BAGLAC.has(x)) : hepsi;
-  return k.length > 0 && k.filter((x) => m.includes(x)).length / k.length >= 0.66;
+  return k.length ? k.filter((x) => m.includes(x)).length / k.length : 0;
 };
+const ESIK = 0.66;   // yazım yanlışına pay bırakır, ilgisiz kitabı eler
 type Bulunan = { url?: string; title?: string };
 type Kitap = NonNullable<ReturnType<typeof kitapOku>>;
 const bulunanlar = new Map<string, Kitap[]>();   // aynı arama yeniden kredi harcamasın
 
-async function firecrawl(q: string): Promise<Bulunan[]> {
+async function firecrawl(query: string): Promise<Bulunan[]> {
   const anahtar = Deno.env.get('FIRECRAWL_KEY')?.trim();
   const y = await fetch('https://api.firecrawl.dev/v2/search', {
     method: 'POST', signal: AbortSignal.timeout(15000),
     headers: { 'Content-Type': 'application/json', ...(anahtar ? { Authorization: `Bearer ${anahtar}` } : {}) },
-    body: JSON.stringify({ query: `${q} kitap`, limit: 10, country: 'TR', includeDomains: ['1000kitap.com', 'goodreads.com'] }),
+    body: JSON.stringify({ query, limit: 10, country: 'TR' }),
   });
   if (!y.ok) throw new Error(`firecrawl ${y.status}${anahtar ? '' : ' (anahtarsız)'} ${(await y.text()).slice(0, 200)}`);
   return (await y.json())?.data?.web ?? [];
 }
 
+async function goodreadsAra(q: string) {
+  const l = new Map<string, Kitap>();
+  for (const { url = '', title = '' } of await firecrawl(`${q} site:goodreads.com/book/show`)) {
+    const no = url.match(/^https:\/\/(?:www\.)?goodreads\.com\/(?:\w\w\/)?book\/show\/(\d+)/)?.[1];
+    const [, ad, yazar] = no ? metin(title).match(/^(.+?) by ([^|]+?)\s*(?:\||$)/) ?? [] : [];
+    if (!ad || uyum(q, `${ad} ${yazar}`) < ESIK || l.has(sade(ad + yazar))) continue;
+    l.set(sade(ad + yazar), { ad: ad.slice(0, 200), yazar: yazar.slice(0, 200), kapak: '', sayfa: '', yayinevi: '', yil: '', isbn: '', ozet: '', link: `https://www.goodreads.com/book/show/${no}` });
+  }
+  return [...l.values()].slice(0, 5);
+}
+
+async function binKitapAra(q: string) {
+  const l = new Map<string, string>();
+  for (const { url = '', title = '' } of await firecrawl(`${q} kitap site:1000kitap.com/kitap`)) {
+    const k = url.match(/^https:\/\/(?:\w+\.)?1000kitap\.com\/kitap\/([\w%-]+--(\d+))/);
+    if (k && uyum(q, `${k[1]} ${title}`) >= ESIK && !l.has(k[2])) l.set(k[2], `https://1000kitap.com/kitap/${k[1]}`);
+  }
+  const okunan = await Promise.allSettled([...l.values()].slice(0, 5).map(async (x) => { const { html, adres } = await sayfaOku(x); return kitapOku(html, adres); }));
+  for (const x of okunan) if (x.status === 'rejected') console.error('geniş arama, sayfa okunamadı', String(x.reason));
+  return okunan.flatMap((x) => x.status === 'fulfilled' && x.value?.ad && uyum(q, `${x.value.ad} ${x.value.yazar} ${x.value.link}`) >= ESIK ? [x.value] : []);
+}
+
+// Birinde alt başlık yazılmış, birinde yazarlardan yalnızca biri verilmiş olabilir
+const ayniMi = (a: Kitap, b: Kitap) => {
+  const [x, y] = [sade(a.ad), sade(b.ad)], soyadlar = (s: string) => s.split(',').map((z) => sade(z).split(' ').pop() ?? '');
+  return (x === y || x.startsWith(y + ' ') || y.startsWith(x + ' ')) && soyadlar(a.yazar).some((z) => z && soyadlar(b.yazar).includes(z));
+};
+
 async function genisIsi(b: { ara: string; token: string }) {
   if (!await uyeMi(b.token)) return yanit(OTURUM);
-  const q = String(b.ara).replace(/\s+/g, ' ').trim().slice(0, 120), a = sade(q);
+  const q = String(b.ara).replace(/\s+/g, ' ').replace(/\b(site|inurl|intitle):/gi, '').trim().slice(0, 120), a = sade(q);
   if (a.length < 2) return yanit({ kitaplar: [] });
   const onceki = bulunanlar.get(a);
   if (onceki) return yanit({ kitaplar: onceki });
-  try {
-    const bin = new Map<string, string>(), good = new Map<string, Kitap>();
-    for (const { url = '', title = '' } of await firecrawl(q)) {
-      const k = url.match(/^https:\/\/(?:\w+\.)?1000kitap\.com\/kitap\/([\w%-]+--(\d+))/), g = url.match(/^https:\/\/(?:www\.)?goodreads\.com\/(?:\w\w\/)?book\/show\/(\d+)/);
-      if (k && uyar(q, `${k[1]} ${title}`) && !bin.has(k[2])) bin.set(k[2], `https://1000kitap.com/kitap/${k[1]}`);
-      const [, ad, yazar] = g ? metin(title).match(/^(.+?) by ([^|]+?)\s*(?:\||$)/) ?? [] : [];
-      if (ad && uyar(q, `${ad} ${yazar}`)) good.set(sade(ad), { ad: ad.slice(0, 200), yazar: yazar.slice(0, 200), kapak: '', sayfa: '', yayinevi: '', yil: '', isbn: '', ozet: '', link: `https://www.goodreads.com/book/show/${g![1]}` });
-    }
-    const okunan = await Promise.allSettled([...bin.values()].slice(0, 5).map(async (l) => { const { html, adres } = await sayfaOku(l); return kitapOku(html, adres); }));
-    for (const x of okunan) if (x.status === 'rejected') console.error('geniş arama, sayfa okunamadı', String(x.reason));
-    const kitaplar = okunan.flatMap((x) => x.status === 'fulfilled' && x.value?.ad && uyar(q, `${x.value.ad} ${x.value.yazar} ${x.value.link}`) ? [x.value] : []);
-    const sonuc = kitaplar.length ? kitaplar : [...good.values()].slice(0, 5);
-    if (sonuc.length || !bin.size) { if (bulunanlar.size > 300) bulunanlar.clear(); bulunanlar.set(a, sonuc); }
-    return yanit({ kitaplar: sonuc });
-  } catch (e) {
-    console.error('geniş arama', String(e));
-    return yanit({ hata: 'Geniş arama şu an yanıt vermiyor.' });
-  }
+  const [g, k] = await Promise.allSettled([goodreadsAra(q), binKitapAra(q)]);
+  for (const x of [g, k]) if (x.status === 'rejected') console.error('geniş arama', String(x.reason));
+  if (g.status === 'rejected' && k.status === 'rejected') return yanit({ hata: 'Geniş arama şu an yanıt vermiyor.' });
+  const kalan = k.status === 'fulfilled' ? [...k.value] : [];
+  const good = (g.status === 'fulfilled' ? g.value : []).map((x) => {
+    const n = kalan.findIndex((y) => ayniMi(x, y));
+    return n < 0 ? x : { ...kalan.splice(n, 1)[0], link: x.link };
+  });
+  // Tam uyan varsa yarım uyanlar gösterilmez; sıralamada Goodreads öndedir
+  const hepsi = [...good, ...kalan].map((x) => ({ x, p: uyum(q, `${x.ad} ${x.yazar}`) })), tam = hepsi.some((x) => x.p === 1);
+  const sonuc = hepsi.filter((x) => !tam || x.p === 1).map((x) => x.x).slice(0, 8);
+  if (g.status === 'fulfilled' && k.status === 'fulfilled') { if (bulunanlar.size > 300) bulunanlar.clear(); bulunanlar.set(a, sonuc); }
+  return yanit({ kitaplar: sonuc });
 }
 
 Deno.serve(async (istek) => {

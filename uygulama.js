@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261229084645';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261229085643';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -282,14 +282,14 @@ function kitapSonucCiz(not) {
   const g = arama.genis;
   const yardim = ilk => `<section class="kart"><h2>${ilk ? 'Aradığın kitap çıkmazsa' : 'Aradığın burada yok mu?'}</h2>
     ${ilk || g ? `<p class="soluk">${g === 'hata' ? 'Geniş arama şu an yanıt vermiyor. ' : g === 'bos' && arama.sonuc?.length ? 'Geniş aramada başka kitap çıkmadı. ' : ''}Kitabın 1000Kitap, Goodreads ya da idefix'teki linkini yukarıdaki kutuya yapıştırabilir ya da kitabı elle ekleyebilirsin.</p>`
-      : '<p class="soluk">Yeni çıkan kitaplar için 1000Kitap ve Goodreads\'e de bakılabilir.</p>'}
+      : '<p class="soluk">Yeni çıkan kitaplar için Goodreads ve 1000Kitap\'a da bakılabilir.</p>'}
     <div class="dugmeler">${ilk || g ? '' : '<button class="d" data-is="kitap-genis">Daha geniş ara</button>'}<button class="d ikinci" data-is="kitap-elle">Elle ekle</button></div></section>`;
-  if (g === 'suruyor' && !arama.sonuc?.length) return not('Kataloglarda çıkmadı, 1000Kitap ve Goodreads\'e bakılıyor');
+  if (g === 'suruyor' && !arama.sonuc?.length) return not('Kataloglarda çıkmadı, Goodreads ve 1000Kitap\'a bakılıyor');
   if (arama.hata) return not(esc(arama.hata)) + yardim();
   if (!arama.sonuc) return arama.link ? not('Kitap sayfası okunuyor') : arama.q.trim().length > 1 ? not('Aranıyor') : not('Önermek istediğin kitabı adıyla ya da yazarıyla ara, kapağına dokun.') + yardim(1);
   if (!arama.sonuc.length) return not('Bu adla kitap bulunamadı.') + yardim();
   return `<section class="kart izgara">${arama.sonuc.map((k, i) => { const v = kitapVar(k); return `<button data-is="kitap-ac" data-n="${i}">${afis(k.id, k)}<b>${esc(k.ad)}</b><span class="soluk">${esc(k.yazar)}</span>${
-    v ? `<br><span class="etiket">${'oyum' in v ? 'Aday' : 'Seçildi'}</span>` : ''}</button>`; }).join('')}</section>${g === 'suruyor' ? not('1000Kitap ve Goodreads\'e bakılıyor') : yardim()}`;
+    v ? `<br><span class="etiket">${'oyum' in v ? 'Aday' : 'Seçildi'}</span>` : ''}</button>`; }).join('')}</section>${g === 'suruyor' ? not('Goodreads ve 1000Kitap\'a bakılıyor') : yardim()}`;
 }
 const kitapVar = k => [D.haftanin, ...D.adaylar, ...D.izlenenler].find(x => x && (x.imdb === k.id || KITAP.anahtar(x.film.ad, x.film.yazar) === KITAP.anahtar(k.ad, k.yazar)));
 
@@ -326,7 +326,7 @@ function ara(q) {
   }, link ? 50 : kitapMi() ? 600 : 350);
 }
 
-// Kataloglarda çıkmayan kitabı sunucudaki işlev 1000Kitap ve Goodreads'te arar
+// Kataloglarda çıkmayan kitabı sunucudaki işlev Goodreads ve 1000Kitap'ta arar
 async function genisAra() {
   const bu = arama, c = aramaIptal;
   const goster = () => { const s = $('#sonuclar'); if (s && arama === bu) s.innerHTML = sonucCiz(); };
@@ -672,7 +672,7 @@ async function kitapOnerAc(k) {
           <div class="dugmeler"><button class="d">Bu kitabı öner</button></div></form>`}`);
   };
   ciz_();
-  if (elle || k.id.startsWith('k') && k.ozet) return;   // 1000Kitap'tan gelenin açıklaması hazırdır
+  if (elle || k.id.startsWith('k') && k.ozet) return;   // açıklaması zaten gelmiş
   const ozet = await KITAP.ozetBul(k).catch(() => '');
   // Pencere hâlâ açıksa yalnızca açıklama eklenir; yazılmakta olan metne dokunulmaz
   if (n !== kitapAcilis || !pencere.open || onerilecek !== k) return;
