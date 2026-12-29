@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261229100859';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261229101111';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -344,10 +344,8 @@ async function genisAra() {
     const ayni = (a, b) => KITAP.anahtar(a.ad, a.yazar) === KITAP.anahtar(b.ad, b.yazar) || !!a.isbn && a.isbn === b.isbn;
     for (const k of kitaplar) {
       if (yeni.some(x => ayni(x, k))) continue;
-      const n = eski.findIndex(x => ayni(x, k)), v = eski[n];
-      // Listede kapağıyla duran kitap yerinde kalır; kapaksız olan bulunanla tamamlanıp öne alınır
-      if (v?.kapak || v && !k.kapak) continue;
-      if (v) eski.splice(n, 1);
+      // Listede zaten varsa bulunanla tamamlanıp öne alınır: adı düzgün yazılmış, kapağı ve açıklaması vardır
+      const n = eski.findIndex(x => ayni(x, k)), v = n < 0 ? {} : eski.splice(n, 1)[0];
       yeni.push({ ...v, ...Object.fromEntries(Object.entries(k).filter(([, x]) => x)), id: await KITAP.kimlik(k.ad, k.yazar) });
     }
     if (yeni.length || !bu.hata) { bu.sonuc = [...yeni, ...eski]; bu.hata = ''; }
