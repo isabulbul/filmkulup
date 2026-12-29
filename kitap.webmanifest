@@ -8,8 +8,8 @@
   "background_color": "#e2ddd5",
   "theme_color": "#eeeae3",
   "icons": [
-    { "src": "ikonlar/ana-ekran-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "ikonlar/ana-ekran-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "ikonlar/ana-ekran-maske-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "ikonlar/kitap-ikon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "ikonlar/kitap-ikon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "ikonlar/kitap-ikon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261229153312';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261229160746';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -861,13 +861,13 @@ async function kulubeGir(y, kod) {
   await yenile();
 }
 
-// Ana ekrana eklenirken görünen ad ve sekme simgesi: yalnızca kitap kulübünde olan telefonda kitap (ana ekran simgesi ikisinde ortak)
+// Ana ekrana eklenirken görünen ad ve simge: yalnızca kitap kulübünde olan telefonda kitap
 function kimlikUygula(tip, ad) {
   const kitap = tip === 'kitap', ek = kitap ? 'kitap-' : '';
   if ($('link[rel=manifest]').getAttribute('href') === (kitap ? 'kitap.webmanifest' : 'manifest.webmanifest')) return;
   $('link[rel=manifest]').href = kitap ? 'kitap.webmanifest' : 'manifest.webmanifest';
   $('meta[name=apple-mobile-web-app-title]').content = kitap ? ad || 'Kitap Kulübü' : 'Film Kulübü';
-  $('link[rel=icon]').href = `ikonlar/${ek}ikon-192.png`;
+  $('link[rel=apple-touch-icon]').href = `ikonlar/${ek}ikon-180.png`; $('link[rel=icon]').href = `ikonlar/${ek}ikon-192.png`;
   document.title = kitap ? ad || 'Kitap Kulübü' : 'Film Kulübü';
 }
 
