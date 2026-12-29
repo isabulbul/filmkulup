@@ -175,12 +175,12 @@ type Bulunan = { url?: string; title?: string };
 type Kitap = NonNullable<ReturnType<typeof kitapOku>>;
 const bulunanlar = new Map<string, Kitap[]>();   // aynı arama yeniden kredi harcamasın
 
-async function firecrawl(query: string): Promise<Bulunan[]> {
+async function firecrawl(query: string, includeDomains?: string[]): Promise<Bulunan[]> {
   const anahtar = Deno.env.get('FIRECRAWL_KEY')?.trim();
   const y = await fetch('https://api.firecrawl.dev/v2/search', {
     method: 'POST', signal: AbortSignal.timeout(15000),
     headers: { 'Content-Type': 'application/json', ...(anahtar ? { Authorization: `Bearer ${anahtar}` } : {}) },
-    body: JSON.stringify({ query, limit: 10, country: 'TR' }),
+    body: JSON.stringify({ query, limit: 10, country: 'TR', includeDomains }),
   });
   if (!y.ok) throw new Error(`firecrawl ${y.status}${anahtar ? '' : ' (anahtarsız)'} ${(await y.text()).slice(0, 200)}`);
   return (await y.json())?.data?.web ?? [];
@@ -199,7 +199,7 @@ async function goodreadsAra(q: string) {
 
 async function binKitapAra(q: string) {
   const l = new Map<string, string>();
-  for (const { url = '', title = '' } of await firecrawl(`${q} kitap site:1000kitap.com/kitap`)) {
+  for (const { url = '', title = '' } of await firecrawl(`${q} kitap`, ['1000kitap.com'])) {
     const k = url.match(/^https:\/\/(?:\w+\.)?1000kitap\.com\/kitap\/([\w%-]+--(\d+))/);
     if (k && uyum(q, `${k[1]} ${title}`) >= ESIK && !l.has(k[2])) l.set(k[2], `https://1000kitap.com/kitap/${k[1]}`);
   }
@@ -223,7 +223,8 @@ async function genisIsi(b: { ara: string; token: string }) {
   const [g, k] = await Promise.allSettled([goodreadsAra(q), binKitapAra(q)]);
   for (const x of [g, k]) if (x.status === 'rejected') console.error('geniş arama', String(x.reason));
   if (g.status === 'rejected' && k.status === 'rejected') return yanit({ hata: 'Geniş arama şu an yanıt vermiyor.' });
-  const kalan = k.status === 'fulfilled' ? [...k.value] : [];
+  // Aynı kitabın öteki baskıları tek sonuçta toplanır
+  const kalan = (k.status === 'fulfilled' ? k.value : []).filter((x, i, l) => l.findIndex((y) => sade(y.ad) === sade(x.ad) && ayniMi(x, y)) === i);
   const good = (g.status === 'fulfilled' ? g.value : []).map((x) => {
     const n = kalan.findIndex((y) => ayniMi(x, y));
     return n < 0 ? x : { ...kalan.splice(n, 1)[0], link: x.link };
