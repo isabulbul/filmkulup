@@ -216,15 +216,15 @@ const ayniMi = (a: Kitap, b: Kitap) => {
   return (x === y || x.startsWith(y + ' ') || y.startsWith(x + ' ')) && soyadlar(a.yazar).some((z) => z && soyadlar(b.yazar).includes(z));
 };
 
-async function genisIsi(b: { ara: string; token: string }) {
-  if (!await uyeMi(b.token)) return yanit(OTURUM);
-  const q = String(b.ara).replace(/\s+/g, ' ').replace(/\b(site|inurl|intitle):/gi, '').trim().slice(0, 120), a = sade(q);
-  if (a.length < 2) return yanit({ kitaplar: [] });
+// Bulunan kitaplar; iki kaynak da yanıt vermediyse null
+async function genisBul(ara: string): Promise<Kitap[] | null> {
+  const q = ara.replace(/\s+/g, ' ').replace(/\b(site|inurl|intitle):/gi, '').trim().slice(0, 120), a = sade(q);
+  if (a.length < 2) return [];
   const onceki = bulunanlar.get(a);
-  if (onceki) return yanit({ kitaplar: onceki });
+  if (onceki) return onceki;
   const [g, k] = await Promise.allSettled([goodreadsAra(q), binKitapAra(q)]);
   for (const x of [g, k]) if (x.status === 'rejected') console.error('geniş arama', String(x.reason));
-  if (g.status === 'rejected' && k.status === 'rejected') return yanit({ hata: 'Geniş arama şu an yanıt vermiyor.' });
+  if (g.status === 'rejected' && k.status === 'rejected') return null;
   // Aynı kitabın öteki baskıları tek sonuçta toplanır
   const kalan = (k.status === 'fulfilled' ? k.value : []).filter((x, i, l) => l.findIndex((y) => sade(y.ad) === sade(x.ad) && ayniMi(x, y)) === i);
   const good = (g.status === 'fulfilled' ? g.value : []).map((x) => {
@@ -235,7 +235,32 @@ async function genisIsi(b: { ara: string; token: string }) {
   const hepsi = [...good, ...kalan].map((x) => ({ x, p: uyum(q, `${x.ad} ${x.yazar}`) })), tam = hepsi.some((x) => x.p === 1);
   const sonuc = hepsi.filter((x) => !tam || x.p === 1).map((x) => x.x).slice(0, 8);
   if (g.status === 'fulfilled' && k.status === 'fulfilled') { if (bulunanlar.size > 300) bulunanlar.clear(); bulunanlar.set(a, sonuc); }
-  return yanit({ kitaplar: sonuc });
+  return sonuc;
+}
+
+async function genisIsi(b: { ara: string; token: string }) {
+  if (!await uyeMi(b.token)) return yanit(OTURUM);
+  const kitaplar = await genisBul(String(b.ara));
+  return yanit(kitaplar ? { kitaplar } : { hata: 'Geniş arama şu an yanıt vermiyor.' });
+}
+
+// Kapaksız kitabın kapağı. Kitap üyenin kulübünde önerilmişse ad ve yazar kayıttan alınır, bulunan kapak kayda da
+// yazılır; böylece bir kez aranır ve herkeste görünür. Var olan kapağa dokunulmaz.
+async function kapakIsi(b: { kapak: { id?: string; ad?: string; yazar?: string; isbn?: string }; token: string }) {
+  if (!await uyeMi(b.token)) return yanit(OTURUM);
+  const id = String(b.kapak.id ?? '');
+  const [kayit] = await sql`select f.bilgi from kulup.filmler f where f.imdb_id = ${id} and f.imdb_id !~ '^tt'
+    and exists (select 1 from kulup.oneriler o where o.imdb_id = f.imdb_id and o.kulup = (select u.kulup from kulup.uye_bul(${String(b.token)}) u))`;
+  const f = kayit?.bilgi ?? b.kapak;
+  if (f.kapak) return yanit({ kapak: f.kapak === 'foto' ? '' : f.kapak });
+  const ad = sade(f.ad), yazar = String(f.yazar ?? '').split(',')[0].trim(), soyad = sade(yazar).split(' ').pop();
+  if (ad.length < 2 || !soyad) return yanit({ kapak: '' });
+  const kitaplar = await genisBul(`${String(f.ad).slice(0, 80)} ${yazar.slice(0, 40)}`);
+  if (!kitaplar) return yanit({ hata: 'Geniş arama şu an yanıt vermiyor.' });
+  const uyan = kitaplar.filter((k) => /^https:\/\/(?:[a-z0-9-]+\.)?1k-cdn\.com\/[^\s"'<>()\\]+$/.test(k.kapak) && sade(k.yazar).split(' ').includes(soyad)).map((k) => ({ k, a: sade(k.ad) }));
+  const kapak = (uyan.find((x) => f.isbn && x.k.isbn === f.isbn) ?? uyan.find((x) => x.a === ad) ?? uyan.find((x) => x.a.startsWith(ad + ' ') || ad.startsWith(x.a + ' ')))?.k.kapak ?? '';
+  if (kapak && kayit) await sql`update kulup.filmler set bilgi = bilgi || jsonb_build_object('kapak', ${kapak}::text) where imdb_id = ${id} and bilgi ->> 'kapak' is null`;
+  return yanit({ kapak });
 }
 
 Deno.serve(async (istek) => {
@@ -244,6 +269,7 @@ Deno.serve(async (istek) => {
     const b = await istek.json().catch(() => null);
     if (b?.link) return await linkIsi(b);
     if (b?.ara) return await genisIsi(b);
+    if (b?.kapak) return await kapakIsi(b);
   }
   try {
     const k = await anahtarlar();

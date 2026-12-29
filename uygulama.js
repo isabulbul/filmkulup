@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261229134702';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261229135948';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -140,14 +140,43 @@ const fotolar = new Map();   // telefonla çekilmiş kapaklar, bir kez indirilir
 // Open Library kapakları iki kez archive.org'a yönlendirir, telefonda çok geç gelir ya da hiç gelmez.
 // Ücretsiz görsel sunucusu wsrv.nl bunları küçültüp hazır tutar; o yanıt vermezse özgün adres denenir.
 const olKapak = /^https:\/\/covers\.openlibrary\.org\/b\/id\/\d+-M\.jpg$/;
-const kapakUrl = (id, f, boy) => /^tt/.test(id) ? `https://images.metahub.space/poster/${boy}/${id}/img`
-  : f.kapak === 'foto' ? fotolar.get(id) || '' : f.kapakVeri || (olKapak.test(f.kapak) ? `https://wsrv.nl/?url=${f.kapak.slice(8).replace('-M.', boy === 'medium' ? '-L.' : '-M.')}&w=${boy === 'medium' ? 480 : 240}&output=webp` : f.kapak) || '';
+const kapakUrl = (id, f, boy) => !f.kapak && !f.kapakVeri && bulunanKapak(id) || (/^tt/.test(id) ? `https://images.metahub.space/poster/${boy}/${id}/img`
+  : f.kapak === 'foto' ? fotolar.get(id) || '' : f.kapakVeri || (olKapak.test(f.kapak) ? `https://wsrv.nl/?url=${f.kapak.slice(8).replace('-M.', boy === 'medium' ? '-L.' : '-M.')}&w=${boy === 'medium' ? 480 : 240}&output=webp` : f.kapak) || '');
 const afis = (id, f, boy = 'small') => {
-  const u = kapakUrl(id, f, boy), bekleyen = f.kapak === 'foto' && !u;
+  const u = kapakUrl(id, f, boy), bekleyen = f.kapak === 'foto' && !u, aranacak = !u && !/^tt/.test(id) && id && f.yazar;
   // Büyük kapak geç gelebilir; o gelene kadar küçüğü görünür
   const ol = !f.kapakVeri && olKapak.test(f.kapak), once = (ol && boy === 'medium' ? ` style="background:url('${esc(kapakUrl(id, f))}') center/cover"` : '') + (ol ? ` data-yedek="${esc(f.kapak)}"` : '');
-  return `<span class="afis"><span>${esc(filmAdi(f))}</span>${u ? `<img src="${esc(u)}"${once} alt="" loading="lazy" decoding="async">` : bekleyen ? `<i data-foto="${esc(id)}"></i>` : ''}</span>`;
+  return `<span class="afis"><span>${esc(filmAdi(f))}</span>${u ? `<img src="${esc(u)}"${once} alt="" loading="lazy" decoding="async">` : bekleyen ? `<i data-foto="${esc(id)}"></i>` : aranacak ? `<i data-bul="${esc(id)}"></i>` : ''}</span>`;
 };
+
+// Kataloglarda kapağı olmayan kitabın kapağını sunucu geniş aramayla bulur; önceden önerilmişse bulunan kapak kaydına da yazılır.
+// Bulunamayan kitap bir hafta sonra yeniden aranır, böylece aylık arama hakkı boşa harcanmaz.
+let kapaklar_; const kapaklar = () => { try { return kapaklar_ ??= JSON.parse(yazar.oku('fk_kapaklar')) || {}; } catch { return kapaklar_ = {}; } };
+const bulunanKapak = id => kapaklar()[id]?.k || '';
+const araniyor = new Map();
+function kapakBul(id, f) {
+  const v = kapaklar()[id];
+  if (v && (v.k || Date.now() - v.t < 7 * 864e5)) return Promise.resolve(v.k || '');
+  if (!araniyor.has(id)) araniyor.set(id, (async () => {
+    try {
+      const { kapak } = await sunucuIsi({ kapak: { id, ad: f.ad, yazar: f.yazar, isbn: f.isbn } });
+      if (kapak == null) return '';
+      kapaklar()[id] = { k: kapak, t: Date.now() }; yazar.yaz('fk_kapaklar', JSON.stringify(kapaklar()));
+      return kapak;
+    } catch { return ''; } finally { araniyor.delete(id); }
+  })());
+  return araniyor.get(id);
+}
+function kapakGoster(id, u) {
+  for (const x of document.querySelectorAll(`[data-bul="${id}"]`)) { const r = new Image(); r.alt = ''; r.src = u; x.replaceWith(r); }
+}
+async function kapaklariBul() {
+  for (const a of [D.haftanin, ...D.adaylar, ...D.izlenenler]) {
+    if (!a || !document.querySelector(`[data-bul="${a.imdb}"]`)) continue;
+    const u = await kapakBul(a.imdb, a.film);
+    if (u) { kapakGoster(a.imdb, u); gorunumUygula(); }
+  }
+}
 async function fotolariGetir() {
   for (const id of new Set([...document.querySelectorAll('[data-foto]')].map(x => x.dataset.foto))) {
     if (!fotolar.has(id)) { fotolar.set(id, ''); const v = await cagir('fk_kapak', { p_token: token, p_id: id }).catch(() => ''); if (v) fotolar.set(id, v); else { fotolar.delete(id); continue; } }
@@ -601,7 +630,7 @@ function pencereAc(html) {
   pencere.innerHTML = `<button class="kapat yuvarlak" type="button" data-is="kapat" aria-label="Kapat">${ik('kapat')}</button><div class="pencere">${html}</div>`;
   if (!pencere.open) pencere.showModal();
   pencere.scrollTop = 0;
-  sohbetleriKur(); fotolariGetir();
+  sohbetleriKur(); fotolariGetir(); kapaklariBul();
 }
 const kayitBul = id => [D.haftanin, ...D.adaylar, ...D.izlenenler].find(x => x?.id === id);
 
@@ -689,6 +718,8 @@ async function kitapOnerAc(k) {
           <div class="dugmeler"><button class="d">Bu kitabı öner</button></div></form>`}`);
   };
   ciz_();
+  // Kapaksız kitap önerilecekse kapağı aranır; bulununca öneriyle birlikte kaydedilir
+  if (!elle && !k.kapak && k.yazar && $('#neden')) kapakBul(k.id, k).then(u => { if (u && onerilecek === k && !k.kapakVeri) { k.kapak = u; kapakGoster(k.id, u); } });
   if (elle || k.id.startsWith('k') && k.ozet) return;   // açıklaması zaten gelmiş
   const ozet = await KITAP.ozetBul(k).catch(() => '');
   // Pencere hâlâ açıksa yalnızca açıklama eklenir; yazılmakta olan metne dokunulmaz
@@ -852,7 +883,7 @@ function ciz() {
   else if (anahtar) icerik.querySelector(anahtar)?.focus({ preventScroll: true });
   document.title = D.kulup.ad;
   if (!pencere.open) sohbetleriKur();
-  okunmamisCiz(); gecisIsaretle(); fotolariGetir();
+  okunmamisCiz(); gecisIsaretle(); fotolariGetir(); kapaklariBul();
 }
 
 const ISLER = {
