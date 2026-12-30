@@ -118,7 +118,8 @@ create table if not exists kulup.bildirimler (     -- gönderilmeyi bekleyenler
   haric uuid,
   zaman timestamptz not null default now()
 );
-alter table kulup.turlar add column if not exists hatirlatildi boolean not null default false;
+-- Bitişe 24, 12 ve 3 saat kala hatırlatılır; burada en son hangisinin gittiği durur (boş: hiçbiri)
+alter table kulup.turlar add column if not exists hatirlatilan int;
 alter table kulup.oturumlar add column if not exists son_sohbet timestamptz;  -- bu cihaz sohbeti en son ne zaman yeniledi
 alter table kulup.aboneler add column if not exists oturum text references kulup.oturumlar on delete cascade;
 alter table kulup.bildirimler add column if not exists hedef uuid references kulup.aboneler on delete cascade;
@@ -315,14 +316,14 @@ begin
     insert into kulup.turlar (kulup, kapanis) values (p_kulup, kulup.sonraki_kapanis(p_kulup, now())) returning * into t;
   elsif t.kapanis <= now() then
     if not kulup.turu_kapat(t.id, t.kapanis, kulup.sonraki_kapanis(p_kulup, now())) then
-      update kulup.turlar set kapanis = kulup.sonraki_kapanis(p_kulup, now()), hatirlatildi = false where id = t.id;
+      update kulup.turlar set kapanis = kulup.sonraki_kapanis(p_kulup, now()), hatirlatilan = null where id = t.id;
     end if;
     select * into t from kulup.turlar where kulup = p_kulup and kapandi is null;
   end if;
   return t;
 end $$;
 
--- Zamanlayıcı beş dakikada bir çağırır: oylamayı saatinde kapatır, son üç saatte (aylıkta ve elle seçilen tarihte son gün) hatırlatır.
+-- Zamanlayıcı beş dakikada bir çağırır: oylamayı saatinde kapatır; bitmesine 24, 12 ve 3 saat kala oy vermeyenlere hatırlatır.
 create or replace function kulup.zamanli() returns void
 language plpgsql set search_path = kulup, public as $$
 declare
@@ -330,17 +331,23 @@ declare
   t kulup.turlar;
   n int;
   yerel timestamp;
+  kalan interval;
+  esik int;
   uyandi boolean := false;
 begin
   for a in select * from kulup.ayarlar order by id loop
     t := kulup.tur_guncelle(a.id);
     n := (select count(*) from kulup.oneriler where kulup = a.id and durum = 'aday');
-    if not t.hatirlatildi and n > 0 and t.kapanis <= now() + (case when a.donem in ('ay', 'elle') then interval '24 hours' else interval '3 hours' end) then
-      update kulup.turlar set hatirlatildi = true where id = t.id;
+    kalan := t.kapanis - now();   -- tarih seçilmediyse boştur, hatırlatma gitmez
+    esik := case when kalan <= interval '3 hours' then 3 when kalan <= interval '12 hours' then 12 when kalan <= interval '24 hours' then 24 end;
+    -- Tarih yeni seçildiyse ya da aday geç geldiyse geçmiş eşikler atlanır, bildirimler peş peşe gitmez
+    if n > 0 and esik < coalesce(t.hatirlatilan, 25) then
+      update kulup.turlar set hatirlatilan = esik where id = t.id;
       yerel := t.kapanis at time zone 'Europe/Istanbul';
-      perform kulup.bildir(a.id, 'hatirlatma', case a.tip when 'kitap' then 'Kitap oylaması bitmek üzere' else 'Oylama bitmek üzere' end,
-        'Kapanış ' || case when a.donem in ('ay', 'elle') then (array['pazar','pazartesi','salı','çarşamba','perşembe','cuma','cumartesi'])[extract(dow from yerel)::int + 1] || ' ' else 'saati ' end
-          || to_char(yerel, 'HH24.MI') || '. Henüz oy vermedin, ' || n || ' aday seni bekliyor.', 'adaylar', null);
+      perform kulup.bildir(a.id, 'hatirlatma', case a.tip when 'kitap' then 'Kitap' else 'Film' end || ' oylaması bitiyor, oyunu ver',
+        'Bitmesine ' || ceil(extract(epoch from kalan) / 3600)::int || ' saat kaldı. Kapanış '
+          || (array['pazar','pazartesi','salı','çarşamba','perşembe','cuma','cumartesi'])[extract(dow from yerel)::int + 1] || ' ' || to_char(yerel, 'HH24.MI')
+          || ', ' || n || ' aday var.', 'adaylar', null);
       uyandi := true;
     end if;
   end loop;
@@ -716,10 +723,10 @@ begin
         v_kapanis := (nullif(p_veri ->> 'tarih', '')::date + make_interval(hours => (select kapanis_saati from kulup.ayarlar where id = u.kulup))) at time zone 'Europe/Istanbul';
         if v_kapanis <= now() then raise exception 'Geçmiş bir tarih seçilemez.'; end if;
         if v_kapanis > now() + interval '1 year' then raise exception 'En fazla bir yıl sonrası seçilebilir.'; end if;
-        update kulup.turlar set kapanis = v_kapanis, hatirlatildi = false where id = t.id and kapanis is distinct from v_kapanis;
+        update kulup.turlar set kapanis = v_kapanis, hatirlatilan = null where id = t.id and kapanis is distinct from v_kapanis;
       end if;
     elsif p_veri ?| array['gun', 'saat', 'donem'] then
-      update kulup.turlar set kapanis = kulup.sonraki_kapanis(u.kulup, now()), hatirlatildi = false where id = t.id;
+      update kulup.turlar set kapanis = kulup.sonraki_kapanis(u.kulup, now()), hatirlatilan = null where id = t.id;
     end if;
   elsif p_islem = 'simdi_kapat' then
     -- Yeni tur çok kısa kalmasın: en az iki gün, aylık kulüpte en az yirmi gün

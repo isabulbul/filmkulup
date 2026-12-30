@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261229164507';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261230090421';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -524,7 +524,7 @@ function gecisIsaretle() {
 
 // ---------- Bildirimler ----------
 
-const TERCIHLER = () => [['film', `${secilenAdi()} belli olunca`], ['hatirlatma', `Oy vermediysem, ${['ay', 'elle'].includes(D.kulup.donem) ? 'bitmeden bir gün önce' : 'bitmesine 3 saat kala'}`], ['mesaj', 'Sohbete mesaj gelince'], ['oneri', sz('Yeni film önerilince', 'Yeni kitap önerilince')]];
+const TERCIHLER = () => [['film', `${secilenAdi()} belli olunca`], ['hatirlatma', 'Oy vermediysem, oylamanın bitmesine 24, 12 ve 3 saat kala'], ['mesaj', 'Sohbete mesaj gelince'], ['oneri', sz('Yeni film önerilince', 'Yeni kitap önerilince')]];
 const kapali = (id = aktif) => !!yazar.oku(ozel('fk_bildirim_kapali', id));   // bu telefonda yalnızca bu kulübün bildirimi kapatılmış
 const iosTarayici = /iPhone|iPad|iPod/.test(navigator.userAgent) && !navigator.standalone;
 let abonelik = null;       // bu telefonun bildirim kaydı
