@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261231200317';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261231204344';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -419,11 +419,11 @@ function sohbetKutusu(id, sinif) {
   const s = sohbet(id);
   return `<section class="sohbet" data-sohbet="${id}">
     <div class="${sinif}"><h2>Sohbet</h2><div class="mesajlar" role="log" aria-label="Sohbet mesajları" tabindex="0"></div></div>
-    <form class="yazma" data-form="mesaj" data-id="${id}">
-      <div class="${sinif} yanit-cubugu" ${s.yanit ? '' : 'hidden'}>${yanitCubugu(s, id)}</div>
+    <form class="${sinif} yazma" data-form="mesaj" data-id="${id}">
+      <div class="yanit-cubugu" ${s.yanit ? '' : 'hidden'}>${yanitCubugu(s, id)}</div>
       <div class="arama ${s.taslak ? 'dolu' : ''}"><div class="kart arama-kutu"><input class="mesaj" data-mesaj="${id}" maxlength="500" autocomplete="off" enterkeyhint="send" placeholder="Mesaj yaz" aria-label="Mesaj" value="${esc(s.taslak)}"></div>
         <button class="yuvarlak gonder ayrilan" aria-label="Gönder">${ik('gonder')}</button></div>
-      <label class="${sinif} secim spoiler-d"><span>Spoiler içeriyor</span><input type="checkbox" role="switch" data-spoiler="${id}" ${s.spoiler ? 'checked' : ''}></label></form></section>`;
+      <label class="secim spoiler-d"><input type="checkbox" role="switch" data-spoiler="${id}" ${s.spoiler ? 'checked' : ''}><span>Spoiler içeriyor</span></label></form></section>`;
 }
 
 const alinti = y => `<b>${esc(y.ad)}</b><span>${y.metin == null ? 'Spoiler' : esc(y.metin)}</span>`;
