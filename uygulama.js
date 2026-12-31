@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261231165750';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261231170922';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -879,7 +879,7 @@ function gorunumUygula() {
 }
 function gorunumDegistir(yeni) {
   const is = () => { yazar.yaz('fk_gorunum', JSON.stringify({ ...gorunum(), ...yeni })); gorunumUygula(); };
-  if (document.startViewTransition && !azHareket()) document.startViewTransition(is); else is();
+  if (document.startViewTransition && !azHareket() && !('hareket' in yeni)) document.startViewTransition(is); else is();
 }
 
 // ---------- Giriş ----------
@@ -1112,6 +1112,7 @@ function birak(e) {
 }
 for (const o of ['pointerup', 'pointercancel']) altMenu.addEventListener(o, birak);
 altMenu.addEventListener('dragstart', e => e.preventDefault());
+document.addEventListener('touchstart', () => {}, { passive: true });   // iPhone basılı görünümü (:active) ancak böyle gösterir
 
 // Aşağı kaydırınca alt menü küçülür ve yazıları gizlenir, yukarı kaydırınca geri gelir. Üst kenardaki bulanıklık da kaydırınca belirir.
 let kaydirmaDonus = 0;

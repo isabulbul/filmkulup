@@ -167,10 +167,21 @@ input[type=date]::-webkit-date-and-time-value { text-align: start; }
 .secim:first-child { border-top: 0; }
 .secim small { display: block; color: var(--soluk); font-size: 14px; line-height: 1.3; }
 .secim input {
-  appearance: none; -webkit-appearance: none; flex: none; width: 48px; height: 30px; min-height: 30px; margin: 0; padding: 0; border-radius: 999px; cursor: pointer; transition: background-color .2s;
-  background: radial-gradient(circle at 15px 50%, #fff 11px, transparent 11.5px), light-dark(rgb(20 26 36 / .28), rgb(255 236 216 / .24)); box-shadow: none;
+  appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 50px; height: 30px; min-height: 30px; margin: 0; padding: 0; border-radius: 999px; cursor: pointer; transition: background-color .3s;
+  background: light-dark(rgb(20 26 36 / .28), rgb(255 236 216 / .24)); box-shadow: inset 0 1px 3px light-dark(rgb(0 0 0 / .12), rgb(0 0 0 / .3));
 }
-.secim input:checked { background: radial-gradient(circle at 33px 50%, #fff 11px, transparent 11.5px), light-dark(#24863f, #3fae5e); }
+.secim input:checked { background: light-dark(#24863f, #3fae5e); }
+/* Yuvarlak: gittiği yöndeki kenarı önce, arkası sonra varır. Basılıyken şişip cama dönüşür, altından yolun rengi görünür. */
+.secim input::before {
+  content: ""; position: absolute; top: 3px; bottom: 3px; left: 3px; right: 23px; border-radius: 999px; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .25), 0 3px 8px -2px rgb(0 0 0 / .25);
+}
+.secim input:checked::before { left: 23px; right: 3px; transition: left .42s cubic-bezier(.3, 1.3, .4, 1), right .2s cubic-bezier(.3, .8, .3, 1), top .35s cubic-bezier(.3, 1.4, .4, 1), bottom .35s cubic-bezier(.3, 1.4, .4, 1), background-color .45s, box-shadow .45s; }
+.secim input:not(:checked)::before { transition: right .42s cubic-bezier(.3, 1.3, .4, 1), left .2s cubic-bezier(.3, .8, .3, 1), top .35s cubic-bezier(.3, 1.4, .4, 1), bottom .35s cubic-bezier(.3, 1.4, .4, 1), background-color .45s, box-shadow .45s; }
+.secim:active input:not(:disabled)::before {
+  top: -4px; bottom: -4px; left: -4px; right: 13px; background: rgb(255 255 255 / .3); transition-duration: .22s;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .75), inset 0 2px 3px -1px #fff, inset 0 -3px 5px -2px rgb(255 255 255 / .8), inset 0 0 8px rgb(0 0 0 / .12), 0 2px 5px rgb(0 0 0 / .22), 0 6px 14px -4px rgb(0 0 0 / .3);
+}
+.secim:active input:checked:not(:disabled)::before { left: 13px; right: -4px; }
 .secim input:focus-visible { outline: 2px solid var(--odak); outline-offset: 2px; }
 
 .adimlar { margin: 14px 0; padding-left: 22px; }
