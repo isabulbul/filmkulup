@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261231205820';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261231210356';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -842,7 +842,7 @@ function profilAc(istenen) {
     <div class="bolumler">${bildirimAyari()}
     ${bolum('gorunum', 'Görünüm', gorunumOzeti(), `<div class="ray" role="group" aria-label="Görünüm"><button type="button" data-is="tema" aria-label="Açık ya da koyu temaya geç">${ik('tema')}</button>
       ${camKutu('zemin', 'zeminler', 'Zemin', ZEMINLER.map(([id, ad]) => `<button type="button" data-is="zemin" data-z="${id}" title="${ad()}" aria-label="Zemin: ${ad()}"><i class="r-${id}"></i></button>`), ZEMINLER.findIndex(([id]) => id === (gorunum().zemin || 'tas')))}</div>
-    <div class="secimler"><label class="secim"><span>Hareketler<small>${telefonAz.matches ? 'Cihazının “Hareketi azalt” ayarı açık. Bu düğmeyle yalnızca burada açabilirsin.' : 'Kayan cam, afişten açılan kart'}</small></span><input type="checkbox" role="switch" id="hareket" ${azHareket() ? '' : 'checked'}></label></div>`)}
+    <div class="secimler"><label class="secim"><span>Hareketler<small>${telefonAz.matches ? 'Cihazının “Hareketi azalt” ayarı açık. Bu düğmeyle yalnızca burada açabilirsin.' : 'Kapatırsan cam geçişleri ve pencere hareketleri durur'}</small></span><input type="checkbox" role="switch" id="hareket" ${azHareket() ? '' : 'checked'}></label></div>`)}
     ${bolum('uyeler', 'Üyeler', `${D.uyeler.length} kişi`, `<ul class="uyeler">${D.uyeler.map(u => {
       const kurucu = u.id === D.uyeler.find(x => x.yonetici)?.id, islem = y && u.id !== D.ben.id && !kurucu;
       const d = (i, ad, onay, sil) => `<button class="metin ${sil ? 'sil' : ''}" data-is="yonet" data-islem="${i}" data-uye="${u.id}" data-onay="${onay}">${ad}</button>`;
@@ -877,7 +877,7 @@ const gorunum = () => { try { return JSON.parse(yazar.oku('fk_gorunum')) || {}; 
 const koyuMu = g => g.tema === 'dark' || (g.tema !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
 const gokRenkleri = h => h >= 21 || h < 5 ? ['#0c1030', '#3a2a7a', '#14407a', '#5a2a6e', '#07091c'] : h < 8 ? ['#ffb49a', '#c8a6ff', '#8fc6ff', '#ffd8a8', '#e9b8c8']
   : h < 17 ? ['#5fb0ff', '#a6ecff', '#b7a0ff', '#ffd2e2', '#8fbff5'] : ['#6a45ff', '#d04fd8', '#ff7d98', '#2f6df2', '#7b4fe0'];
-const gorunumOzeti = () => { const g = gorunum(); return `${(ZEMINLER.find(([id]) => id === g.zemin) || ZEMINLER[0])[1]()}, ${koyuMu(g) ? 'koyu' : 'açık'}`; };
+const gorunumOzeti = () => { const g = gorunum(); return `${(ZEMINLER.find(([id]) => id === g.zemin) || ZEMINLER[0])[1]()}, ${koyuMu(g) ? 'koyu' : 'açık'}${azHareket() ? ', hareketsiz' : ''}`; };
 function gorunumUygula() {
   const g = gorunum(), r = document.documentElement, film = D?.haftanin && kapakUrl(D.haftanin.imdb, D.haftanin.film, 'medium');
   if (g.tema) r.dataset.theme = g.tema; else delete r.dataset.theme;
@@ -894,7 +894,7 @@ function gorunumUygula() {
 }
 function gorunumDegistir(yeni) {
   const is = () => { yazar.yaz('fk_gorunum', JSON.stringify({ ...gorunum(), ...yeni })); gorunumUygula(); };
-  if ('hareket' in yeni) { yazar.yaz('fk_gorunum', JSON.stringify({ ...gorunum(), ...yeni })); document.documentElement.dataset.hareket = azHareket() ? 'kapali' : 'acik'; return; }   // zemin yeniden çizilmesin
+  if ('hareket' in yeni) { yazar.yaz('fk_gorunum', JSON.stringify({ ...gorunum(), ...yeni })); document.documentElement.dataset.hareket = azHareket() ? 'kapali' : 'acik'; ozetYaz('gorunum', gorunumOzeti()); return; }   // zemin yeniden çizilmesin
   if (document.startViewTransition && !azHareket()) document.startViewTransition(is); else is();
 }
 
