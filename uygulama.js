@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261230090421';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261231140536';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -630,12 +630,53 @@ function bildirimAyari() {
 
 // ---------- Pencereler ----------
 
+const azHareket = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// Afişine dokunulan film ya da kitabın penceresi o afişin içinden büyür, kapanınca oraya döner.
+// Pencere, içindeki afiş dokunulan afişin tam üstüne gelecek kadar küçültülür ve yalnızca afişi görünecek biçimde kırpılır.
+let kaynakAfis = null, donusAfisi = null, ucus = [];
+const afisten = (d, is) => { kaynakAfis = d.querySelector('.afis') || d.closest('li, .film-ust')?.querySelector('.afis') || null; try { return is(); } finally { kaynakAfis = null; } };
+const ucusuBitir = () => { ucus.forEach(a => a.cancel()); ucus = []; pencere.classList.remove('gidiyor'); };
+function ucur(kaynak, geri) {
+  const hedef = pencere.querySelector('.kunyeli .afis');
+  if (!hedef || !kaynak?.isConnected || azHareket() || !pencere.animate) return;
+  const k = kaynak.getBoundingClientRect(), h = hedef.getBoundingClientRect(), p = pencere.getBoundingClientRect();
+  if (!k.width || k.bottom < 0 || k.top > innerHeight || h.top < p.top - 1 || h.bottom > p.bottom + 1) return;   // biri görünmüyorsa olduğu gibi açılır
+  const o = k.width / h.width;
+  const kucuk_ = { transformOrigin: '0 0', transform: `translate(${k.left - p.left - (h.left - p.left) * o}px, ${k.top - p.top - (h.top - p.top) * o}px) scale(${o})`,
+    clipPath: `inset(${h.top - p.top}px ${p.right - h.right}px ${p.bottom - h.bottom}px ${h.left - p.left}px round 14px)` };
+  const buyuk = { transformOrigin: '0 0', transform: 'none', clipPath: 'inset(-70px -70px -70px -70px round 30px)' };
+  const zaman = { duration: geri ? 220 : 420, easing: geri ? 'cubic-bezier(.4, 0, .2, 1)' : 'cubic-bezier(.22, 1, .36, 1)', fill: 'both' };
+  const a = pencere.animate(geri ? [buyuk, kucuk_] : [kucuk_, buyuk], zaman);
+  ucus = [a];
+  try { ucus.push(pencere.animate({ opacity: geri ? [1, 0] : [0, 1] }, { ...zaman, pseudoElement: '::backdrop' })); } catch { /* arka plan hemen gelir */ }
+  return a.finished;
+}
+function pencereKapat() {
+  if (pencere.classList.contains('gidiyor')) return;
+  ucusuBitir();
+  const bitis = ucur(donusAfisi, true);
+  if (!bitis) return pencere.close();
+  pencere.classList.add('gidiyor');
+  bitis.then(() => pencere.close(), () => {});
+}
+
+// Döndürdüğü söz, açılış hareketi bitince yerine gelir
 function pencereAc(html) {
+  const kaynak = pencere.open ? null : kaynakAfis;
+  ucusuBitir();
   if (pencere.contains($('#bildirim'))) document.body.append($('#bildirim'));
+  if (!pencere.open) donusAfisi = kaynak;
+  pencere.classList.toggle('afisten', !!kaynak);
   pencere.innerHTML = `<button class="kapat yuvarlak" type="button" data-is="kapat" aria-label="Kapat">${ik('kapat')}</button><div class="pencere">${html}</div>`;
   if (!pencere.open) pencere.showModal();
   pencere.scrollTop = 0;
   sohbetleriKur(); fotolariGetir(); kapaklariBul();
+  if (!kaynak) return;
+  // Büyük afiş inene kadar listedeki küçüğü altında durur
+  const kucukAfis = kaynak.querySelector('img');
+  if (kucukAfis?.naturalWidth) pencere.querySelector('.kunyeli .afis > span')?.after(Object.assign(kucukAfis.cloneNode(), { loading: 'eager', decoding: 'sync' }));
+  return ucur(kaynak)?.then(ucusuBitir, () => {});
 }
 const kayitBul = id => [D.haftanin, ...D.adaylar, ...D.izlenenler].find(x => x?.id === id);
 
@@ -677,9 +718,10 @@ let onerilecek = null;
 async function onerAc(id) {
   const kisa = arama.sonuc?.find(m => m.id === id);
   onerilecek = null;
-  pencereAc(`<h2 id="pencereBaslik">${esc(kisa?.name)}</h2><p class="bilgi">Film bilgileri geliyor</p>`);
+  const acildi = pencereAc(`<h2 id="pencereBaslik">${esc(kisa?.name)}</h2><div class="kunyeli">${afis(id, { ad: kisa?.name }, 'medium')}<p class="soluk">Film bilgileri geliyor</p></div>`);
   let m = kisa;
   try { const y = await fetch(`${CINEMETA}/meta/movie/${id}.json`); if (y.ok) m = (await y.json()).meta || kisa; } catch { /* kısa bilgiyle devam */ }
+  await acildi;
   if (!pencere.open || $('#pencereBaslik')?.textContent !== (kisa?.name || '')) return;
   const dizi = x => Array.isArray(x) ? x : x ? [x] : [];
   onerilecek = {
@@ -799,7 +841,8 @@ function gorunumUygula() {
   if (film) r.style.setProperty('--afis', `url("${film}")`); else r.style.removeProperty('--afis');
   const secili = ZEMINLER.some(([id]) => id === g.zemin) ? g.zemin : 'tas';
   const etkin = secili === 'afis' && !film ? 'tas' : secili;   // henüz haftanın filmi yoksa
-  r.className = 'zemin-' + etkin;
+  // Taş ve kahve zeminde seçilen filmin ya da kitabın renkleri sayfanın üstüne hafifçe yansır
+  r.className = 'zemin-' + etkin + (film && ['tas', 'kahve'].includes(etkin) ? ' yansima' : '');
   gokRenkleri(new Date().getHours()).forEach((v, i) => r.style.setProperty('--gok' + i, v));
   $('meta[name=theme-color]').content = koyuMu(g) ? '#3a332d' : etkin === 'kahve' ? '#f3e6d5' : '#eeeae3';
   for (const b of document.querySelectorAll('[data-z]')) b.setAttribute('aria-pressed', b.dataset.z === secili);
@@ -876,6 +919,15 @@ const SAYFALAR = { hafta: haftaCiz, adaylar: adaylarCiz, oner: onerCiz, izlenenl
 const sayfa = () => SAYFALAR[location.hash.slice(1)] ? location.hash.slice(1) : 'hafta';
 let sonSayfa = '';
 
+// Seçili sekmenin camı: gidilen yöndeki kenar önce, arkadaki sonra varır; cam kayarken uzayıp toparlanır
+let sekmeSirasi = -1;
+function sekmeKaydir(i) {
+  if (i === sekmeSirasi) return;
+  const a = $('#alt');
+  a.dataset.yon = i > sekmeSirasi ? 'sag' : 'sol'; a.style.setProperty('--n', i);
+  sekmeSirasi = i;
+}
+
 function ciz() {
   if (!D) return;
   cizimBekliyor = false;
@@ -885,7 +937,10 @@ function ciz() {
   const adlar = ADLAR();
   for (const a of document.querySelectorAll('#alt a')) a.lastElementChild.textContent = adlar[a.hash.slice(1)];
   $('#alt use').setAttribute('href', sz('#i-bilet', '#i-kitap'));
-  for (const a of document.querySelectorAll('#alt a')) a.hash === '#' + s ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+  [...document.querySelectorAll('#alt a')].forEach((a, i) => {
+    if (a.hash !== '#' + s) return a.removeAttribute('aria-current');
+    a.setAttribute('aria-current', 'page'); sekmeKaydir(i);
+  });
   // Yazarken arama kutusu yeniden çizilmesin
   if (s === 'oner' && s === sonSayfa && document.activeElement?.id === 'ara') { $('#sonuclar').innerHTML = sonucCiz(); return; }
   const odak = document.activeElement?.dataset;
@@ -899,16 +954,16 @@ function ciz() {
 }
 
 const ISLER = {
-  kapat: () => pencere.close(),
+  kapat: () => pencereKapat(),
   profil: profilAc,
   tema: () => gorunumDegistir({ tema: koyuMu(gorunum()) ? 'light' : 'dark' }),
   zemin: d => { gorunumDegistir({ zemin: d.dataset.z }); if (d.dataset.z === 'afis' && !D.haftanin) bildir(`${secilenAdi()} seçilince zemin onun ${sz('afişi', 'kapağı')} olacak.`); },
   sayac(d) { const o = d.parentElement.querySelector('output'); o.value = Math.min(20, Math.max(1, +o.value + +d.dataset.n)); },
-  detay: d => detayAc(d.dataset.id),
+  detay: d => afisten(d, () => detayAc(d.dataset.id)),
   puan: d => puanAc(d.dataset.id),
   sirala: d => { siralama = d.dataset.k; ciz(); },
-  'oner-ac': d => onerAc(d.dataset.id),
-  'kitap-ac': d => kitapOnerAc(arama.sonuc[+d.dataset.n]),
+  'oner-ac': d => afisten(d, () => onerAc(d.dataset.id)),
+  'kitap-ac': d => afisten(d, () => kitapOnerAc(arama.sonuc[+d.dataset.n])),
   'kitap-elle': () => kitapOnerAc(),
   'tarih-sec': () => { profilAc(); $('#aTarih').scrollIntoView({ block: 'center' }); $('#aTarih').focus({ preventScroll: true }); },
   'kitap-genis': () => { scrollTo({ top: 0, behavior: 'smooth' }); genisAra(); },   // bulunanlar en üste eklenir
@@ -1039,7 +1094,7 @@ const FORMLAR = {
 };
 
 document.addEventListener('click', e => {
-  if (e.target === pencere) return pencere.close();
+  if (e.target === pencere) return pencereKapat();
   const d = e.target.closest('[data-is]');
   if (d) ISLER[d.dataset.is]?.(d);
 });
@@ -1056,7 +1111,7 @@ document.addEventListener('input', e => {
 document.addEventListener('pointerdown', e => { if (e.target.closest('.gonder, .spoiler-d, .yanit-iptal')) e.preventDefault(); });
 document.addEventListener('mousedown', e => { if (e.target.closest('.gonder, .spoiler-d, .yanit-iptal')) e.preventDefault(); });
 document.addEventListener('focusout', () => setTimeout(() => { if (cizimBekliyor && !document.activeElement?.dataset.mesaj) ciz(); }, 400));
-pencere.addEventListener('close', () => { if (D) sohbetleriKur(); });
+pencere.addEventListener('close', () => { ucusuBitir(); donusAfisi = null; if (D) sohbetleriKur(); });
 document.addEventListener('change', async e => {
   if (e.target.id === 'kFoto') {
     const d = e.target.files[0], k = onerilecek;
