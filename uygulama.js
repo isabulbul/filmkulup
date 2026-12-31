@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261231184550';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261231190018';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -1133,14 +1133,16 @@ document.addEventListener('pointermove', e => {
     if (Math.abs(e.clientX - a.x) < 5) return;
     a.suruyor = true; a.d.setPointerCapture(a.id); a.d.classList.add('surukle');
   }
-  a.oran = Math.max(0, Math.min(1, a.bas + (e.clientX - a.x) / 24)); a.d.style.setProperty('--konum', a.oran);
+  const oran = Math.max(0, Math.min(1, a.bas + (e.clientX - a.x) / 24));
+  if (oran !== a.oran) a.d.classList.toggle('sola', oran < a.oran);
+  a.oran = oran; a.d.style.setProperty('--konum', oran);
 });
 for (const o of ['pointerup', 'pointercancel']) document.addEventListener(o, e => {
   const a = anahtar;
   if (!a || e.pointerId !== a.id) return;
   anahtar = null;
   if (!a.suruyor) return;
-  a.d.classList.remove('surukle'); a.d.style.removeProperty('--konum');
+  a.d.classList.remove('surukle', 'sola'); a.d.style.removeProperty('--konum');
   const yut = c => { if (c.target.closest?.('.secim')) { c.preventDefault(); c.stopPropagation(); } };   // ardından gelen dokunma geri çevirmesin
   addEventListener('click', yut, { capture: true, once: true }); setTimeout(() => removeEventListener('click', yut, true), 60);
   if (o === 'pointerup' && a.oran > .5 !== a.d.checked) { a.d.checked = !a.d.checked; a.d.dispatchEvent(new Event('change', { bubbles: true })); }
@@ -1363,6 +1365,7 @@ document.addEventListener('change', async e => {
     e.target.parentElement.querySelector('span').textContent = 'Kapağı değiştir';
     return;
   }
+  if (e.target.matches('.secim input')) e.target.classList.add('oynadi');
   // Telefonun ayarıyla aynıysa seçim saklanmaz, sonradan telefondaki değişikliği izlemeyi sürdürür
   if (e.target.id === 'hareket') return gorunumDegistir({ hareket: e.target.checked === !telefonAz.matches ? undefined : e.target.checked ? 'acik' : 'kapali' });
   const k = e.target.dataset.tercih;

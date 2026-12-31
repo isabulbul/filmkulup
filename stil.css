@@ -185,14 +185,21 @@ input[type=date]::-webkit-date-and-time-value { text-align: start; }
 .secim input:checked::before { left: 19px; right: -5px; }
 .secim input:checked::after { left: 27px; right: 3px; }
 /* Gittiği yöndeki kenarı önce, arkası epey sonra varır; yolda uzar ve toparlanır */
-.secim input::before, .secim input::after { transition: right .62s cubic-bezier(.3, 1.45, .45, 1) .07s, left .24s cubic-bezier(.3, .8, .3, 1), top .3s, bottom .3s; }
-.secim input:checked::before, .secim input:checked::after { transition: left .62s cubic-bezier(.3, 1.45, .45, 1) .07s, right .24s cubic-bezier(.3, .8, .3, 1), top .3s, bottom .3s; }
+.secim input::before, .secim input::after { transition: right .5s cubic-bezier(.35, 1.08, .4, 1) .13s, left .26s cubic-bezier(.3, .8, .3, 1), top .3s, bottom .3s; }
+.secim input:checked::before, .secim input:checked::after { transition: left .5s cubic-bezier(.35, 1.08, .4, 1) .13s, right .26s cubic-bezier(.3, .8, .3, 1), top .3s, bottom .3s; }
+/* Uzarken incelir, varınca dolgunlaşır. oynadi: yalnızca dokunulunca, pencere açılırken değil */
+.secim input.oynadi::before { animation: incel-kapa .66s ease-out; }
+.secim input.oynadi:checked::before { animation-name: incel-ac; }
+@keyframes incel-ac { 35% { top: -1.5px; bottom: -1.5px; } 78% { top: -6px; bottom: -6px; } }
+@keyframes incel-kapa { 35% { top: -1.5px; bottom: -1.5px; } 78% { top: -6px; bottom: -6px; } }
 /* Basılıyken biraz daha şişer */
-.secim:active input:not(:disabled)::before { top: -8px; bottom: -8px; left: -8px; right: 14px; transition-duration: .2s; transition-delay: 0s; }
-.secim:active input:checked:not(:disabled)::before { left: 14px; right: -8px; }
+.secim:active input:not(:disabled)::before { top: -8px; bottom: -8px; transition-duration: .5s, .26s, .16s, .16s; }
 /* Parmakla sürüklenirken konumu --konum verir */
-.secim input.surukle::before { left: calc(-8px + var(--konum) * 24px) !important; right: calc(16px - var(--konum) * 24px) !important; top: -8px; bottom: -8px; transition: top .2s, bottom .2s !important; }
-.secim input.surukle::after { left: calc(3px + var(--konum) * 24px) !important; right: calc(27px - var(--konum) * 24px) !important; transition: none !important; }
+.secim input.surukle::before { left: calc(-6px + var(--konum) * 24px) !important; right: calc(18px - var(--konum) * 24px) !important; top: -8px; bottom: -8px; animation: none; }
+.secim input.surukle::after { left: calc(3px + var(--konum) * 24px) !important; right: calc(27px - var(--konum) * 24px) !important; }
+/* Çekerken de öndeki kenar parmağı izler, arkadaki geriden gelir */
+.secim input.surukle::before, .secim input.surukle::after { transition: left .3s ease-out, right .05s linear, top .2s, bottom .2s !important; }
+.secim input.surukle.sola::before, .secim input.surukle.sola::after { transition: right .3s ease-out, left .05s linear, top .2s, bottom .2s !important; }
 
 .adimlar { margin: 14px 0; padding-left: 22px; }
 .adimlar li { margin-top: 10px; padding-left: 4px; }
@@ -427,7 +434,8 @@ dialog #bildirim { bottom: calc(var(--alt-bosluk) + 24px); }
   dialog { margin-bottom: auto; }
 }
 @media (prefers-reduced-transparency: reduce) { #kenar { display: none; } .kart, #alt, dialog { -webkit-backdrop-filter: none; backdrop-filter: none; background: light-dark(#f4f0ea, #2a1f19); } }
-[data-hareket=kapali] *, [data-hareket=kapali] *::before, [data-hareket=kapali] *::after { animation: none !important; transition: none !important; }
+/* Açma-kapama düğmeleri dışarıda: kendi küçük hareketleri, telefonunkiler gibi, her zaman oynar */
+[data-hareket=kapali] :not(.secim input), [data-hareket=kapali] :not(.secim input)::before, [data-hareket=kapali] :not(.secim input)::after { animation: none !important; transition: none !important; }
 
 /* Kulüp geçişi ve kitap */
 .gecis { margin-bottom: -4px; }
