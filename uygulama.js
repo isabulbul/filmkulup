@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261231180442';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261231181948';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -676,7 +676,11 @@ function pencereAc(html) {
   if (!pencere.open) donusAfisi = kaynak;
   pencere.classList.toggle('afisten', !!kaynak);
   pencere.innerHTML = `<button class="kapat yuvarlak" type="button" data-is="kapat" aria-label="Kapat">${ik('kapat')}</button><div class="pencere">${html}</div>`;
-  if (!pencere.open) { pencere.showModal(); pencere.focus({ preventScroll: true }); }   // yoksa kapat düğmesi seçili gelir
+  if (!pencere.open) {
+    pencere.showModal(); pencere.focus({ preventScroll: true });   // yoksa kapat düğmesi seçili gelir
+    // Stil dosyasında olsaydı Hareketler düğmesi açılınca baştan oynardı
+    if (!kaynak && !azHareket()) pencere.animate?.([{ transform: 'translateY(48px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+  }
   pencere.scrollTop = 0;
   sohbetleriKur(); fotolariGetir(); kapaklariBul();
   if (!kaynak) return;
@@ -879,7 +883,8 @@ function gorunumUygula() {
 }
 function gorunumDegistir(yeni) {
   const is = () => { yazar.yaz('fk_gorunum', JSON.stringify({ ...gorunum(), ...yeni })); gorunumUygula(); };
-  if (document.startViewTransition && !azHareket() && !('hareket' in yeni)) document.startViewTransition(is); else is();
+  if ('hareket' in yeni) { yazar.yaz('fk_gorunum', JSON.stringify({ ...gorunum(), ...yeni })); document.documentElement.dataset.hareket = azHareket() ? 'kapali' : 'acik'; return; }   // zemin yeniden çizilmesin
+  if (document.startViewTransition && !azHareket()) document.startViewTransition(is); else is();
 }
 
 // ---------- Giriş ----------

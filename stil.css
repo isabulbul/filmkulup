@@ -346,10 +346,7 @@ dialog {
   box-shadow: inset 0 0 0 1px var(--kenar-alt), 0 24px 60px -16px var(--golge); overflow-y: auto; overscroll-behavior: contain;
 }
 dialog::backdrop { background: light-dark(rgb(60 40 25 / .34), rgb(0 0 0 / .55)); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
-dialog[open] { animation: gel .26s cubic-bezier(.2, .8, .2, 1); }
-dialog.afisten[open] { animation: none; }   /* afişten büyüyor, bkz. ucur() */
 dialog.gidiyor { pointer-events: none; overflow: hidden; }
-@keyframes gel { from { transform: translateY(48px); opacity: 0; } }
 .kapat { position: sticky; top: 12px; float: inline-end; z-index: 2; margin: 12px 12px 0 0; }
 dialog .kapat { background: var(--dugme), light-dark(#f4f0ea, #3a2b23); }   /* altından geçen içerik görünmesin */
 .pencere { padding: 22px 20px; }
