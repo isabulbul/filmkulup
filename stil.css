@@ -151,6 +151,7 @@ input[type=date]::-webkit-date-and-time-value { text-align: start; }
 .film-ust p { color: var(--soluk); font-size: 15px; line-height: 1.4; margin-top: 7px; }
 .film-ust .asil { margin-top: 3px; font-weight: 500; }
 .alinti { margin-top: 18px; display: flex; gap: 12px; align-items: flex-start; }
+.alinti > div { align-self: center; }   /* açıklama yoksa ad, yuvarlağın ortasında durur */
 .alinti b { display: block; font-size: 14px; font-weight: 600; }
 .alinti p { font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
 .izleme { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; font-weight: 600; font-size: 15px; }
