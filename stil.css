@@ -222,10 +222,10 @@ input[type=date]::-webkit-date-and-time-value { text-align: start; }
 .spoiler-d .ik { width: 22px; height: 22px; padding: 3px; border-radius: 50%; color: transparent; background: var(--dugme); box-shadow: inset 0 0 0 1.5px var(--soluk), var(--dugme-golge); stroke-width: 3; }
 .spoiler-d[aria-pressed=true] { color: var(--yazi); font-weight: 600; }
 .spoiler-d[aria-pressed=true] .ik { background: var(--parlama), var(--kehribar); color: var(--kehribar-yazi); box-shadow: var(--kehribar-golge); }
-#alt a { position: relative; }
+#alt :is(a, .sekme) { position: relative; }
 /* Seçili sekmenin camı; kayması sekmeKaydir() içinde, yalnızca transform ile, sayfa çizilirken de takılmasın diye */
 #alt .cam { position: absolute; left: 5px; top: 5px; bottom: 5px; width: calc((100% - 16px) / 4); border-radius: 999px; transform-origin: 0 50%; transform: translateX(calc(var(--n, 0) * (100% + 2px))); will-change: transform; pointer-events: none; }
-#alt a.yeni::after { content: ""; position: absolute; top: 7px; left: calc(50% + 11px); width: 10px; height: 10px; border-radius: 50%; background: var(--kehribar); box-shadow: 0 0 0 2px var(--cam-guclu); }
+#alt :is(a, .sekme).yeni::after { content: ""; position: absolute; top: 7px; left: calc(50% + 11px); width: 10px; height: 10px; border-radius: 50%; background: var(--kehribar); box-shadow: 0 0 0 2px var(--cam-guclu); }
 
 /* Büyük ince rakamlar */
 .buyuk { font-size: 44px; font-weight: 300; line-height: 1.05; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
@@ -281,17 +281,25 @@ input[type=date]::-webkit-date-and-time-value { text-align: start; }
 }
 #alt a { color: var(--yazi); transition: color .25s; }
 #alt a:not([aria-current]) { color: var(--soluk); }
-#alt a { display: grid; justify-items: center; align-content: center; gap: 2px; height: 56px; border-radius: 999px; text-decoration: none; font-size: 13px; font-weight: 600; letter-spacing: -.01em; }
+#alt :is(a, .sekme) { display: grid; justify-items: center; align-content: center; gap: 2px; height: 56px; border-radius: 999px; text-decoration: none; font-size: 13px; font-weight: 600; letter-spacing: -.01em; }
 #alt .ik { width: 22px; height: 22px; }
 #alt { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transform-origin: 50% 100%; transition: transform .34s cubic-bezier(.3, 1.2, .4, 1); }
 #alt.surukleniyor a[aria-current]:not(.uzerinde) { color: var(--soluk); }
 #alt a.uzerinde { color: var(--yazi); }
+/* Parmak değince cam merceğe dönüşür, bkz. mercekAc() */
+#alt .cam i { font-style: normal; }
+.mercek { position: absolute; inset: 0; border-radius: inherit; clip-path: inset(0 round 999px); visibility: hidden; background: linear-gradient(180deg, light-dark(rgb(255 255 255 / .75), rgb(255 240 224 / .16)), light-dark(rgb(255 255 255 / .1), rgb(255 240 224 / .02)) 45%, light-dark(rgb(255 255 255 / .5), rgb(255 240 224 / .1))), light-dark(#f3eee7, #32261f); }
+.buk { position: absolute; inset: 0; filter: url(#mercek); }
+.kopya { position: absolute; left: 0; top: 0; width: calc(400% + 6px); height: 100%; transform-origin: 0 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; color: var(--yazi); }
+#alt.mercekli .cam { z-index: 2; }
+#alt.mercekli .mercek { visibility: visible; }
+#alt.mercekli .cam::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--kenar-ince), inset 0 2px 2px -1px var(--kenar), inset 0 -2px 3px -1px light-dark(rgb(255 255 255 / .9), rgb(255 255 255 / .22)), inset 0 0 9px 1px light-dark(rgb(92 66 42 / .16), rgb(0 0 0 / .4)); }
 /* Aşağı kaydırılınca küçülür, bkz. kaydirildi() */
 #alt .ik { transition: transform .3s cubic-bezier(.3, 1.2, .4, 1); }
 #alt a span { transition: opacity .18s; }
 #alt.ince { transform: scale(.8); }
 #alt.ince .ik { transform: translateY(11px) scale(1.18); }
-#alt.ince a span { opacity: 0; }
+#alt.ince :is(a, .sekme) span { opacity: 0; }
 
 /* Üst kenar: kartlar ekranın dışına keskin kesilmeden, buğulanarak çıkar */
 #kenar::before, #kenar::after {
