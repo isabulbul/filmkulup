@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261231164100';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261231165750';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -978,38 +978,54 @@ function sekmeSec() {
 }
 
 // Alt menünün camı parmak değince merceğe dönüşür: içinde menünün büyütülmüş ve kenarlarda bükülmüş bir kopyası görünür.
-// Safari arkadaki sayfayı bükemez ama bilinen bir içeriğin kopyasını bükebilir. Yöntem: github.com/leefanv/liqui-design (MIT)
+// Tarayıcıların çoğu arkadaki sayfayı bükemez ama bilinen bir içeriğin kopyasını bükebilir. Yöntem: github.com/leefanv/liqui-design (MIT)
 // Camın hâli: x sol kenarı, gx ve gy enine ve boyuna uzaması, m içindekinin büyütmesi
 const MERCEK = 1.14, SISME = 1.09;
 const camYaz = h => `translateX(${h.x.toFixed(2)}px) scale(${h.gx.toFixed(4)}, ${h.gy.toFixed(4)})`;
-const kopyaYaz = h => {   // cam nereye gitse uzasa da kopya menünün üstünde durur, camın ortasından büyür
-  const w = altCam.offsetWidth, b = altCam.offsetHeight;
-  return `translate(${(w / 2 - (h.x + h.gx * w / 2) * h.m / h.gx).toFixed(2)}px, ${(b / 2 * (1 - h.m / h.gy)).toFixed(2)}px) scale(${(h.m / h.gx).toFixed(4)}, ${(h.m / h.gy).toFixed(4)})`;
+// Cam nereye gitse, uzasa da kopya menünün üstünde durur ve camın ortasından büyür.
+const kopyaKoy = h => {
+  const w = altCam.offsetWidth, b = altCam.offsetHeight, k = altKopya.style;
+  k.left = (w / 2 - (h.x + h.gx * w / 2) * h.m / h.gx).toFixed(2) + 'px'; k.top = (b / 2 * (1 - h.m / h.gy)).toFixed(2) + 'px';
+  k.transform = `scale(${(h.m / h.gx).toFixed(4)}, ${(h.m / h.gy).toFixed(4)})`;
 };
+let buyutme = 1;   // merceğin o anki büyütmesi
 const camHali = () => {
-  const c = new DOMMatrix(getComputedStyle(altCam).transform), k = new DOMMatrix(getComputedStyle(altKopya).transform);
-  return { x: c.e, gx: c.a, gy: c.d, m: altMenu.classList.contains('mercekli') ? k.a * c.a : 1 };
+  const c = new DOMMatrix(getComputedStyle(altCam).transform);
+  return { x: c.e, gx: c.a, gy: c.d, m: buyutme };
 };
 const sekmeHali = i => ({ x: i * (altCam.offsetWidth + 2), gx: 1, gy: 1, m: 1 });
 const sismis = i => { const w = altCam.offsetWidth; return { x: i * (w + 2) - w * (SISME - 1) / 2, gx: SISME, gy: SISME, m: MERCEK }; };
-const camDur = () => [altCam, altKopya].forEach(e => e.getAnimations?.().forEach(a => a.cancel()));
-const camKoy = h => { altCam.style.transform = h ? camYaz(h) : ''; altKopya.style.transform = h ? kopyaYaz(h) : ''; };
+let camHareketi = 0;
+const camDur = () => { camHareketi++; altCam.getAnimations?.().forEach(a => a.cancel()); };
+const camKoy = h => { altCam.style.transform = h ? camYaz(h) : ''; if (h) { buyutme = h.m; kopyaKoy(h); } };
 
 // Cam şimdiki hâlinden hedefe uzayarak gider. kal verilirse orada öyle durur, verilmezse sekmenin üstünde dinlenir.
 function camGit(hedef, kal, sure = CAM_SURE) {
   const ilk = camHali(), w = altCam.offsetWidth, mercekli = altMenu.classList.contains('mercekli');
-  camDur(); camKoy(hedef); if (!kal) altCam.style.transform = '';   // dinlenirken yerini --n belirler
-  if (azHareket() || !altCam.animate || !w) return;
+  const dur = () => { camKoy(hedef); if (!kal) altCam.style.transform = ''; };   // dinlenirken yerini --n belirler
+  camDur();
+  if (azHareket() || !altCam.animate || !w) return dur();
   const yavasla = t => 1 - (1 - t) ** 3, ara = (a, b, o) => a + (b - a) * o, sag = hedef.x > ilk.x;
   const on = t => yavasla(Math.min(1, t / .5)), arka = t => { const u = Math.max(0, (t - .14) / .86); return yavasla(u) + Math.sin(u * Math.PI) * .05 * u; };
-  const kareler = Array.from({ length: 27 }, (_, n) => {
-    const t = n / 26, x = ara(ilk.x, hedef.x, (sag ? arka : on)(t)), y = ara(ilk.x + ilk.gx * w, hedef.x + hedef.gx * w, (sag ? on : arka)(t));
+  const an = t => {
+    const x = ara(ilk.x, hedef.x, (sag ? arka : on)(t)), y = ara(ilk.x + ilk.gx * w, hedef.x + hedef.gx * w, (sag ? on : arka)(t));
     const kabar = mercekli && !kal ? Math.sin(Math.min(1, t * 1.15) * Math.PI) : 0;   // kısa dokunuşta da mercek yolda bir an açılır
     return { x, gx: (y - x) / w, gy: ara(ilk.gy, hedef.gy, on(t)) + .06 * kabar, m: ara(ilk.m, hedef.m, on(t)) + .1 * kabar };
+  };
+  if (!mercekli) {
+    dur();
+    return altCam.animate(Array.from({ length: 27 }, (_, n) => ({ transform: camYaz(an(n / 26)) })), { duration: sure, easing: 'linear' }).finished;
+  }
+  // Mercek açıkken cam ile içindeki kopya aynı karede birlikte yürür, yoksa kopya geride kalır
+  return new Promise(bitti => {
+    const no = camHareketi, bas = performance.now();
+    const adim = () => {
+      if (no !== camHareketi) return;
+      const t = Math.min(1, (performance.now() - bas) / sure);
+      if (t < 1) { camKoy(an(t)); requestAnimationFrame(adim); } else { dur(); bitti(); }
+    };
+    adim();
   });
-  const zaman = { duration: sure, easing: 'linear' }, a = altCam.animate(kareler.map(h => ({ transform: camYaz(h) })), zaman);
-  if (mercekli) altKopya.animate(kareler.map(h => ({ transform: kopyaYaz(h) })), zaman);
-  return a.finished;
 }
 function camiYerlestir(i) {
   const ilk = sekmeSirasi < 0, h = ilk ? null : camHali();
@@ -1021,9 +1037,11 @@ function camiYerlestir(i) {
 
 // Kenarlarda içeri doğru büken harita: kırmızı yatay, yeşil düşey kaymayı taşır. Cam boyu değişince yeniden çizilir.
 let mercekBoyu = '', mercekResmi;
+// Safari (iPhone'daki bütün tarayıcılar) süzgecin içini büyüyen camda kaydırarak çiziyor; orada bükme yok, yalnızca büyütme var
+const bukme = !(/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Android/.test(navigator.userAgent));
 function mercekHazirla() {
   const w = altCam.offsetWidth, b = altCam.offsetHeight, boyut = w + 'x' + b;
-  if (!w || boyut === mercekBoyu) return;
+  if (!bukme || !w || boyut === mercekBoyu) return;
   mercekBoyu = boyut;
   const t = document.createElement('canvas'), K = 2, W = w * K, B = b * K; t.width = W; t.height = B;
   const c = t.getContext('2d'), v = c.createImageData(W, B), r = b / 2, KENAR = 10;
@@ -1041,9 +1059,10 @@ function mercekHazirla() {
 }
 function mercekAc() {
   if (azHareket()) return;
+  altMenu.classList.toggle('bukmeli', bukme);
   mercekHazirla();
   altKopya.replaceChildren(...sekmeler.map(a => { const k = document.createElement('span'); k.className = 'sekme ' + a.className; k.append(...[...a.childNodes].map(c => c.cloneNode(true))); return k; }));
-  if (!altMenu.classList.contains('mercekli')) { const h = camHali(); altKopya.style.transform = kopyaYaz({ ...h, m: 1 }); altMenu.classList.add('mercekli'); }
+  if (!altMenu.classList.contains('mercekli')) { const h = camHali(); buyutme = 1; kopyaKoy({ ...h, m: 1 }); altMenu.classList.add('mercekli'); }
 }
 
 // Parmak değince cam o sekmeye gelip şişer, sürüklenince parmağı izler, kalkınca sekme açılır. Menünün dışında kalkarsa vazgeçilmiş sayılır.

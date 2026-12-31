@@ -288,8 +288,9 @@ input[type=date]::-webkit-date-and-time-value { text-align: start; }
 #alt a.uzerinde { color: var(--yazi); }
 /* Parmak değince cam merceğe dönüşür, bkz. mercekAc() */
 #alt .cam i { font-style: normal; }
-.mercek { position: absolute; inset: 0; border-radius: inherit; clip-path: inset(0 round 999px); visibility: hidden; background: linear-gradient(180deg, light-dark(rgb(255 255 255 / .75), rgb(255 240 224 / .16)), light-dark(rgb(255 255 255 / .1), rgb(255 240 224 / .02)) 45%, light-dark(rgb(255 255 255 / .5), rgb(255 240 224 / .1))), light-dark(#f3eee7, #32261f); }
-.buk { position: absolute; inset: 0; filter: url(#mercek); }
+.mercek { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; visibility: hidden; background: linear-gradient(180deg, light-dark(rgb(255 255 255 / .75), rgb(255 240 224 / .16)), light-dark(rgb(255 255 255 / .1), rgb(255 240 224 / .02)) 45%, light-dark(rgb(255 255 255 / .5), rgb(255 240 224 / .1))), light-dark(#f3eee7, #32261f); }
+.buk { position: absolute; inset: 0; }
+#alt.bukmeli .buk { filter: url(#mercek); }
 .kopya { position: absolute; left: 0; top: 0; width: calc(400% + 6px); height: 100%; transform-origin: 0 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; color: var(--yazi); }
 #alt.mercekli .cam { z-index: 2; }
 #alt.mercekli .mercek { visibility: visible; }
