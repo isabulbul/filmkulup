@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261231140536';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261231142027';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -919,13 +919,25 @@ const SAYFALAR = { hafta: haftaCiz, adaylar: adaylarCiz, oner: onerCiz, izlenenl
 const sayfa = () => SAYFALAR[location.hash.slice(1)] ? location.hash.slice(1) : 'hafta';
 let sonSayfa = '';
 
-// Seçili sekmenin camı: gidilen yöndeki kenar önce, arkadaki sonra varır; cam kayarken uzayıp toparlanır
+// Seçili sekmenin camı: gidilen yöndeki kenar önce, arkadaki sonra varır; cam kayarken uzayıp toparlanır.
+// Kareler önden hesaplanır ve yalnızca transform değişir: telefonda hareketi ekran kartı yürütür, sayfa çizimi onu kesemez.
 let sekmeSirasi = -1;
-function sekmeKaydir(i) {
+function sekmeSec() {
+  const l = [...document.querySelectorAll('#alt a')], i = l.findIndex(a => a.hash === '#' + sayfa());
+  l.forEach((a, n) => n === i ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   if (i === sekmeSirasi) return;
-  const a = $('#alt');
-  a.dataset.yon = i > sekmeSirasi ? 'sag' : 'sol'; a.style.setProperty('--n', i);
-  sekmeSirasi = i;
+  const cam = $('#alt .cam'), once = cam.getBoundingClientRect(), ilk = sekmeSirasi < 0 || !once.width;
+  cam.getAnimations?.().forEach(a => a.cancel());
+  $('#alt').style.setProperty('--n', i); sekmeSirasi = i;
+  if (ilk || azHareket() || !cam.animate) return;
+  const son = cam.getBoundingClientRect(), taban = son.left - i * (son.width + 2), sag = son.left > once.left;
+  const yavasla = t => 1 - (1 - t) ** 3, SURE = 520;
+  const on = t => yavasla(Math.min(1, t / .5)), arka = t => { const u = Math.max(0, (t - .14) / .86); return yavasla(u) + Math.sin(u * Math.PI) * .05 * u; };
+  const ara = (a, b, o) => a + (b - a) * o;
+  cam.animate(Array.from({ length: 27 }, (_, n) => {
+    const t = n / 26, x = ara(once.left, son.left, (sag ? arka : on)(t)), y = ara(once.right, son.right, (sag ? on : arka)(t));
+    return { transform: `translateX(${(x - taban).toFixed(2)}px) scaleX(${((y - x) / son.width).toFixed(4)})` };
+  }), { duration: SURE, easing: 'linear' });
 }
 
 function ciz() {
@@ -937,10 +949,7 @@ function ciz() {
   const adlar = ADLAR();
   for (const a of document.querySelectorAll('#alt a')) a.lastElementChild.textContent = adlar[a.hash.slice(1)];
   $('#alt use').setAttribute('href', sz('#i-bilet', '#i-kitap'));
-  [...document.querySelectorAll('#alt a')].forEach((a, i) => {
-    if (a.hash !== '#' + s) return a.removeAttribute('aria-current');
-    a.setAttribute('aria-current', 'page'); sekmeKaydir(i);
-  });
+  sekmeSec();
   // Yazarken arama kutusu yeniden çizilmesin
   if (s === 'oner' && s === sonSayfa && document.activeElement?.id === 'ara') { $('#sonuclar').innerHTML = sonucCiz(); return; }
   const odak = document.activeElement?.dataset;
@@ -1152,7 +1161,8 @@ addEventListener('hashchange', () => {
   if (!token) return girisCiz();
   if (!D) return;
   if (linkKodu()) return davetiIsle(linkKodu());
-  ciz();
+  if (document.hidden) return ciz();
+  sekmeSec(); requestAnimationFrame(() => setTimeout(ciz));   // önce cam harekete geçsin, sayfa hemen ardından çizilir
 });
 
 // Yeni sürüm yayınlandıysa sayfayı yeniler; yarım kalmış yazı varsa bekler.

@@ -73,7 +73,7 @@ body::before { background: radial-gradient(90% 70% at 30% 0%, light-dark(#f6f3ee
 .oyuk { background: var(--oyuk); border-radius: 20px; padding: 13px 16px; box-shadow: inset 0 0 0 1px var(--kenar-alt); }
 
 /* Düğmeler: hepsi aynı cam */
-.imdb, .metin, .d.ikinci, button.yuvarlak, .uc-nokta, .yanit-iptal, .sayac button, .seg [aria-pressed=true], .oy, .koltuk, #alt::before { background: var(--dugme); color: var(--yazi); box-shadow: var(--dugme-golge); }
+.imdb, .metin, .d.ikinci, button.yuvarlak, .uc-nokta, .yanit-iptal, .sayac button, .seg [aria-pressed=true], .oy, .koltuk, #alt .cam { background: var(--dugme); color: var(--yazi); box-shadow: var(--dugme-golge); }
 .d, button.gonder, .oy[aria-pressed=true], .koltuk.dolu { background: var(--parlama), var(--kehribar); color: var(--kehribar-yazi); box-shadow: var(--kehribar-golge); }
 .imdb, .metin, button.yuvarlak, .uc-nokta, .yanit-iptal, .sayac button, .oy, .koltuk { transition: transform .15s; }
 .imdb:active, .metin:active, button.yuvarlak:active, .uc-nokta:active, .yanit-iptal:active, .sayac button:active, .oy:active, .koltuk:active { transform: scale(.95); }
@@ -218,12 +218,8 @@ input[type=date]::-webkit-date-and-time-value { text-align: start; }
 .spoiler-d[aria-pressed=true] { color: var(--yazi); font-weight: 600; }
 .spoiler-d[aria-pressed=true] .ik { background: var(--parlama), var(--kehribar); color: var(--kehribar-yazi); box-shadow: var(--kehribar-golge); }
 #alt a { position: relative; }
-#alt::before {
-  --en: calc((100% - 16px) / 4); content: ""; position: absolute; top: 5px; bottom: 5px; border-radius: 999px;
-  left: calc(5px + var(--n, 0) * (var(--en) + 2px)); right: calc(5px + (3 - var(--n, 0)) * (var(--en) + 2px));
-}
-#alt[data-yon=sag]::before { transition: right .26s cubic-bezier(.3, .9, .3, 1), left .46s cubic-bezier(.3, 1.25, .4, 1); }
-#alt[data-yon=sol]::before { transition: left .26s cubic-bezier(.3, .9, .3, 1), right .46s cubic-bezier(.3, 1.25, .4, 1); }
+/* Seçili sekmenin camı; kayması sekmeKaydir() içinde, yalnızca transform ile, sayfa çizilirken de takılmasın diye */
+#alt .cam { position: absolute; left: 5px; top: 5px; bottom: 5px; width: calc((100% - 16px) / 4); border-radius: 999px; transform-origin: 0 50%; transform: translateX(calc(var(--n, 0) * (100% + 2px))); will-change: transform; pointer-events: none; }
 #alt a.yeni::after { content: ""; position: absolute; top: 7px; left: calc(50% + 11px); width: 10px; height: 10px; border-radius: 50%; background: var(--kehribar); box-shadow: 0 0 0 2px var(--cam-guclu); }
 
 /* Büyük ince rakamlar */
