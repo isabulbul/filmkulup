@@ -19,8 +19,10 @@
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, sans-serif;
   --alt-bosluk: env(safe-area-inset-bottom, 0px);
 }
-:root[data-theme=light] { color-scheme: light; }
-:root[data-theme=dark] { color-scheme: dark; }
+:root { --buz: url(ikonlar/buz-acik.png); }
+@media (prefers-color-scheme: dark) { :root { --buz: url(ikonlar/buz-koyu.png); } }
+:root[data-theme=light] { color-scheme: light; --buz: url(ikonlar/buz-acik.png); }
+:root[data-theme=dark] { color-scheme: dark; --buz: url(ikonlar/buz-koyu.png); }
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; }
@@ -58,7 +60,8 @@ body::before { background: radial-gradient(90% 70% at 30% 0%, light-dark(#f6f3ee
 /* Kartlar */
 .sayfa { max-width: 640px; margin: 0 auto; padding: calc(env(safe-area-inset-top, 0px) + 14px) 14px calc(var(--alt-bosluk) + 108px); display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; }
 .kart {
-  background: var(--cam); -webkit-backdrop-filter: blur(26px) saturate(180%); backdrop-filter: blur(26px) saturate(180%); border-radius: 28px; padding: 20px;
+  /* Buzlu cam: ince kum dokusu, üstten inen beyaz pus, altında arkası bulanık cam */
+  background: var(--buz) 0 0 / 180px, linear-gradient(165deg, light-dark(rgb(255 255 255 / .5), rgb(255 240 224 / .12)), light-dark(rgb(255 255 255 / .22), rgb(255 240 224 / .02)) 60%), var(--cam); -webkit-backdrop-filter: blur(26px) saturate(180%); backdrop-filter: blur(26px) saturate(180%); border-radius: 28px; padding: 20px;
   box-shadow: inset 0 0 0 1px var(--kenar-alt), inset 1.5px 2px 1px -1px var(--kenar), inset -2px -3px 6px -3px light-dark(rgb(40 30 20 / .1), rgb(0 0 0 / .35)), 0 3px 8px -2px var(--temas), 6px 22px 48px -22px var(--golge);
 }
 .kart > h2 { margin-bottom: 12px; }
