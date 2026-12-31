@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261231181948';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261231184550';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -1120,6 +1120,31 @@ altMenu.addEventListener('dragstart', e => e.preventDefault());
 addEventListener('keydown', e => { if (e.key === 'Tab') document.documentElement.toggleAttribute('data-klavye', true); });
 addEventListener('pointerdown', () => document.documentElement.toggleAttribute('data-klavye', false));
 document.addEventListener('touchstart', () => {}, { passive: true });   // iPhone basılı görünümü (:active) ancak böyle gösterir
+// Ayar düğmeleri parmakla da sürüklenir; bırakıldığı yarıya göre açılır ya da kapanır
+let anahtar = null;
+document.addEventListener('pointerdown', e => {
+  const d = e.isPrimary && !e.button && e.target.closest?.('.secim input');
+  if (d && !d.disabled) anahtar = { d, id: e.pointerId, x: e.clientX, bas: +d.checked, oran: +d.checked, suruyor: false };
+});
+document.addEventListener('pointermove', e => {
+  const a = anahtar;
+  if (!a || e.pointerId !== a.id) return;
+  if (!a.suruyor) {
+    if (Math.abs(e.clientX - a.x) < 5) return;
+    a.suruyor = true; a.d.setPointerCapture(a.id); a.d.classList.add('surukle');
+  }
+  a.oran = Math.max(0, Math.min(1, a.bas + (e.clientX - a.x) / 24)); a.d.style.setProperty('--konum', a.oran);
+});
+for (const o of ['pointerup', 'pointercancel']) document.addEventListener(o, e => {
+  const a = anahtar;
+  if (!a || e.pointerId !== a.id) return;
+  anahtar = null;
+  if (!a.suruyor) return;
+  a.d.classList.remove('surukle'); a.d.style.removeProperty('--konum');
+  const yut = c => { if (c.target.closest?.('.secim')) { c.preventDefault(); c.stopPropagation(); } };   // ardından gelen dokunma geri çevirmesin
+  addEventListener('click', yut, { capture: true, once: true }); setTimeout(() => removeEventListener('click', yut, true), 60);
+  if (o === 'pointerup' && a.oran > .5 !== a.d.checked) { a.d.checked = !a.d.checked; a.d.dispatchEvent(new Event('change', { bubbles: true })); }
+});
 
 // Aşağı kaydırınca alt menü küçülür ve yazıları gizlenir, yukarı kaydırınca geri gelir. Üst kenardaki bulanıklık da kaydırınca belirir.
 let kaydirmaDonus = 0;
