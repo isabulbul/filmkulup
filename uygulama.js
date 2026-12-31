@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261231143701';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261231145425';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -622,12 +622,16 @@ function bildirimAyari() {
   if (d === 'yok') return '';
   const metin = { ekle: "iPhone'da bildirim için uygulamayı ana ekrana ekle (Paylaş, sonra Ana Ekrana Ekle) ve oradan aç.", desteksiz: 'Bu tarayıcı bildirimleri desteklemiyor.',
     engelli: '' }[d];
-  return `<h3>Bildirimler</h3>${metin ? `<p class="soluk" style="margin-top:6px">${metin}</p>`
+  return bolum('bildirim', 'Bildirimler', bildirimOzeti(), `${metin ? `<p class="soluk" style="margin-top:6px">${metin}</p>`
     : d === 'engelli' ? `<p class="soluk" style="margin-top:6px">Bildirim izni kapalı.</p><div class="dugmeler" style="margin-top:10px"><button class="d ikinci" data-is="izin-yardim">Nasıl açılır?</button></div>`
     : d === 'kapali' ? `<div class="dugmeler" style="margin-top:10px"><button class="d ikinci" data-is="bildirim-ac">${ik('zil')}Bu telefonda bildirimleri aç</button></div>`
     : `<div class="secimler">${TERCIHLER().map(([k, ad]) => `<label class="secim"><span>${ad}</span><input type="checkbox" role="switch" data-tercih="${k}" ${D.bildirim.tercih[k] ? 'checked' : ''}></label>`).join('')}</div>
-       <button class="metin" data-is="bildirim-kapat">Bu telefonda bildirimleri kapat</button>`}`;
+       <button class="metin" data-is="bildirim-kapat">Bu telefonda bildirimleri kapat</button>`}`);
 }
+const bildirimOzeti = () => {
+  const d = bildirimDurumu(), n = TERCIHLER().filter(([k]) => D.bildirim?.tercih?.[k]).length;
+  return { ekle: 'Kapalı', kapali: 'Kapalı', engelli: 'İzin kapalı', desteksiz: 'Desteklenmiyor' }[d] || (n ? `Açık, ${n} tür` : 'Hepsi kapalı');
+};
 
 // ---------- Pencereler ----------
 
@@ -792,30 +796,48 @@ const davetLinki = () => `${location.origin}${location.pathname}#davet=${D.kulup
 const sayac = (id, ad, n) => `<div><label id="${id}L">${ad}</label><div class="sayac" role="group" aria-labelledby="${id}L">
   <button type="button" data-is="sayac" data-n="-1" aria-label="Azalt">−</button><output id="${id}">${n}</output><button type="button" data-is="sayac" data-n="1" aria-label="Artır">+</button></div></div>`;
 
-function profilAc() {
+// Ayarların açılıp kapanan bölümleri: biri açılınca öteki kapanır, başlığın sağında kısa özeti durur
+let acikBolum = '';
+const bolum = (id, ad, ozet, ic) => `<section class="bolum ${acikBolum === id ? 'acik' : ''}" data-bolum="${id}"><h3><button type="button" data-is="bolum" aria-expanded="${acikBolum === id}" aria-controls="b-${id}"><span>${ad}</span><span class="bolum-ozet">${ozet}</span></button></h3>
+    <div class="govde" id="b-${id}"><div><div>${ic}</div></div></div></section>`;
+const ozetYaz = (id, metin) => { const o = pencere.querySelector(`[data-bolum=${id}] .bolum-ozet`); if (o) o.textContent = metin; };
+function bolumSec(id) {
+  acikBolum = acikBolum === id ? '' : id;
+  for (const b of pencere.querySelectorAll('.bolum')) {
+    const acik = b.dataset.bolum === acikBolum;
+    b.classList.toggle('acik', acik); b.querySelector('h3 button').setAttribute('aria-expanded', acik);
+  }
+  // Üstteki bölüm kapanınca açılan yukarı kayar; hareket bitince başlığı ve sığdığı kadar içi görünür kalsın
+  if (acikBolum) setTimeout(() => {
+    const b = pencere.querySelector('.bolum.acik')?.getBoundingClientRect(), p = pencere.getBoundingClientRect();
+    if (!b) return;
+    const ust = b.top - p.top - 66, fark = ust < 0 ? ust : Math.min(b.bottom - p.bottom + 14, ust);   // 66: kapat düğmesinin altı
+    if (ust < 0 || fark > 0) pencere.scrollBy({ top: fark, behavior: azHareket() ? 'auto' : 'smooth' });
+  }, azHareket() ? 0 : 320);
+}
+
+// istenen verilmezse: yeniden çizimde açık bölüm açık kalır, ilk açılışta yalnızca bildirimi kapalı olana Bildirimler açık gelir
+function profilAc(istenen) {
   const k = D.kulup, y = D.ben.yonetici;
+  if (istenen) acikBolum = istenen;
+  else if (!pencere.open || !pencere.querySelector('.bolum')) acikBolum = ['kapali', 'engelli', 'ekle'].includes(bildirimDurumu()) ? 'bildirim' : '';
   pencereAc(`<h2 id="pencereBaslik">${esc(k.ad)}</h2>
     <h3>Davet kodu</h3>
     <div class="kod-satir"><span class="kod">${esc(k.davet)}</span><button class="d kucuk" data-is="davet">${ik('paylas')}Linki paylaş</button></div>
-    ${D.kurabilir ? `<h3>Kitap kulübü</h3><p class="soluk" style="margin-top:6px">Kendi davet linki, üyeleri ve kuralları olan ayrı bir kulüp açar. Film kulübündekiler kendiliğinden eklenmez, haberleri de olmaz.</p>
-      <div class="dugmeler" style="margin-top:10px"><button class="d ikinci" data-is="kitap-kur" data-onay="Açmak için yeniden dokun">${ik('kitap')}Kitap kulübünü aç</button></div>` : ''}
-    ${bildirimAyari()}
-    <h3>Görünüm</h3>
-    <div class="ray" role="group" aria-label="Görünüm"><button type="button" data-is="tema" aria-label="Açık ya da koyu temaya geç">${ik('tema')}</button>
+    <div class="bolumler">${bildirimAyari()}
+    ${bolum('gorunum', 'Görünüm', gorunumOzeti(), `<div class="ray" role="group" aria-label="Görünüm"><button type="button" data-is="tema" aria-label="Açık ya da koyu temaya geç">${ik('tema')}</button>
       ${ZEMINLER.map(([id, ad]) => `<button type="button" data-is="zemin" data-z="${id}" title="${ad()}" aria-label="Zemin: ${ad()}"><i class="r-${id}"></i></button>`).join('')}</div>
-    <div class="secimler"><label class="secim"><span>Hareketler<small>Kayan sekme, afişten açılan kart</small></span><input type="checkbox" role="switch" id="hareket" ${azHareket() ? '' : 'checked'}></label></div>
-    <h3>${D.uyeler.length} üye</h3>
-    <ul class="uyeler">${D.uyeler.map(u => {
+    <div class="secimler"><label class="secim"><span>Hareketler<small>Kayan sekme, afişten açılan kart</small></span><input type="checkbox" role="switch" id="hareket" ${azHareket() ? '' : 'checked'}></label></div>`)}
+    ${bolum('uyeler', 'Üyeler', `${D.uyeler.length} kişi`, `<ul class="uyeler">${D.uyeler.map(u => {
       const kurucu = u.id === D.uyeler.find(x => x.yonetici)?.id, islem = y && u.id !== D.ben.id && !kurucu;
       const d = (i, ad, onay, sil) => `<button class="metin ${sil ? 'sil' : ''}" data-is="yonet" data-islem="${i}" data-uye="${u.id}" data-onay="${onay}">${ad}</button>`;
       return `<li>${kisi(u.ad)}<span>${esc(u.ad)}${u.id === D.ben.id ? ' (sen)' : ''}${u.yonetici ? `<br><span class="soluk kucuk-yazi">${kurucu ? 'Kurucu yönetici' : 'Yönetici'}</span>` : ''}</span>${
         islem ? `<button class="uc-nokta" type="button" data-is="uye-sec" aria-label="${esc(u.ad)} için seçenekler" aria-expanded="false">${ik('nokta')}</button>
         <div class="islemler" hidden>${u.yonetici ? d('yonetici_al', 'Yöneticiliği kaldır', 'Kaldırılsın mı?') : d('yonetici_yap', 'Yönetici yap', 'Yönetici olsun mu?')}${d('pin_sifirla', 'PIN sıfırla', 'PIN sıfırlansın mı?')}${d('uye_cikar', 'Çıkar', 'Üye çıksın mı?', 1)}</div>` : ''}</li>`;
-    }).join('')}</ul>
-    <h3>Kurallar</h3>
-    <p class="soluk" style="margin-top:6px">${k.donem === 'elle' ? `${D.kapanis ? `Bu oylama ${kapanisYazi()} biter. ` : ''}Her oylamanın biteceği tarihi yönetici seçer.`
-      : `Oylama ${{ hafta: `her ${GUNLER[k.gun]}`, ay: `her ayın son ${GUN_IYELIK[k.gun]}` }[k.donem] || `iki haftada bir, ${GUNLER[k.gun]}`} ${saatYaz(k.saat)}'${SAAT_EKI[k.saat]} biter.`} Herkesin ${k.oySiniri} oyu ve aynı anda ${k.oneriSiniri} önerisi olabilir. Eşitlikte, ${sz('filmi', 'kitabı')} en uzun süredir seçilmeyen üyenin önerisi kazanır. ${k.bekleme} oylamada seçilmeyen ${sz('film', 'kitap')} listeden düşer.</p>
-    ${y ? `<h3>Yönetim</h3><form data-form="ayar" style="margin-top:10px">
+    }).join('')}</ul>`)}
+    ${bolum('kurallar', 'Oylama ve kurallar', D.kapanis ? kapanisYazi().replace(/'.*/, '').replace(/^./, c => c.toLocaleUpperCase('tr')) : 'Tarih seçilmedi', `<p class="soluk">${k.donem === 'elle' ? `${D.kapanis ? `Bu oylama ${kapanisYazi()} biter. ` : ''}Her oylamanın biteceği tarihi yönetici seçer.`
+      : `Oylama ${{ hafta: `her ${GUNLER[k.gun]}`, ay: `her ayın son ${GUN_IYELIK[k.gun]}` }[k.donem] || `iki haftada bir, ${GUNLER[k.gun]}`} ${saatYaz(k.saat)}'${SAAT_EKI[k.saat]} biter.`} Herkesin ${k.oySiniri} oyu ve aynı anda ${k.oneriSiniri} önerisi olabilir. Eşitlikte, ${sz('filmi', 'kitabı')} en uzun süredir seçilmeyen üyenin önerisi kazanır. ${k.bekleme} oylamada seçilmeyen ${sz('film', 'kitap')} listeden düşer.</p>`)}
+    ${y ? bolum('yonetim', 'Yönetim', 'Ayarlar, oylama', `<form data-form="ayar">
       <label for="aAd">Kulüp adı</label><input id="aAd" maxlength="40" value="${esc(k.ad)}">
       <label for="aDonem">Yeni ${sz('film', 'kitap')} ne sıklıkta seçilsin?</label><select id="aDonem">${[['hafta', 'Her hafta'], ['iki_hafta', 'İki haftada bir'], ['ay', 'Her ay'], ['elle', 'Tarihi ben seçeceğim']].map(([v, ad]) => `<option value="${v}" ${v === k.donem ? 'selected' : ''}>${ad}</option>`).join('')}</select>
       <div class="ikili"><div data-elle="0" ${k.donem === 'elle' ? 'hidden' : ''}><label for="aGun">Kapanış günü</label><select id="aGun">${[1, 2, 3, 4, 5, 6, 0].map(g => `<option value="${g}" ${g === k.gun ? 'selected' : ''}>${GUNLER[g]}</option>`).join('')}</select></div>
@@ -825,10 +847,11 @@ function profilAc() {
       ${sayac('aOy', 'Kişi başı oy', k.oySiniri)}${sayac('aOneri', 'Kişi başı öneri', k.oneriSiniri)}</div>
       <div class="dugmeler"><button class="d">Ayarları kaydet</button>
       <button type="button" class="d ikinci" data-is="yonet" data-islem="simdi_kapat" data-onay="Emin misin? Geri alınamaz">Oylamayı şimdi bitir</button>
-      <button type="button" class="d ikinci" data-is="yonet" data-islem="davet_yenile" data-onay="Eski link çalışmaz olacak, yenile">Davet kodunu yenile</button></div></form>` : ''}
-    <h3>Başka kulüp</h3><p class="soluk" style="margin-top:6px">Elinde başka bir kulübün davet kodu varsa bu uygulamadan ona da girebilirsin.</p>
+      <button type="button" class="d ikinci" data-is="yonet" data-islem="davet_yenile" data-onay="Eski link çalışmaz olacak, yenile">Davet kodunu yenile</button></div></form>`) : ''}
+    ${bolum('kulupler', 'Kulüpler ve çıkış', '', `${D.kurabilir ? `<p class="soluk">Kendi davet linki, üyeleri ve kuralları olan ayrı bir kulüp açar. Film kulübündekiler kendiliğinden eklenmez, haberleri de olmaz.</p>
+      <div class="dugmeler" style="margin-top:10px"><button class="d ikinci" data-is="kitap-kur" data-onay="Açmak için yeniden dokun">${ik('kitap')}Kitap kulübünü aç</button></div><hr>` : ''}<p class="soluk">Elinde başka bir kulübün davet kodu varsa bu uygulamadan ona da girebilirsin.</p>
     <div class="dugmeler" style="margin-top:10px"><button class="d ikinci" data-is="katil-ac">Davet koduyla katıl</button>
-    <button class="metin sil" data-is="cikis" data-onay="Çıkmak için yeniden dokun">${kulupler.length > 1 ? 'Bu telefonda bu kulüpten çık' : 'Bu telefondan çıkış yap'}</button></div>`);
+    <button class="metin sil" data-is="cikis" data-onay="Çıkmak için yeniden dokun">${kulupler.length > 1 ? 'Bu telefonda bu kulüpten çık' : 'Bu telefondan çıkış yap'}</button></div>`)}</div>`);
   gorunumUygula();
 }
 
@@ -839,6 +862,7 @@ const gorunum = () => { try { return JSON.parse(yazar.oku('fk_gorunum')) || {}; 
 const koyuMu = g => g.tema === 'dark' || (g.tema !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
 const gokRenkleri = h => h >= 21 || h < 5 ? ['#0c1030', '#3a2a7a', '#14407a', '#5a2a6e', '#07091c'] : h < 8 ? ['#ffb49a', '#c8a6ff', '#8fc6ff', '#ffd8a8', '#e9b8c8']
   : h < 17 ? ['#5fb0ff', '#a6ecff', '#b7a0ff', '#ffd2e2', '#8fbff5'] : ['#6a45ff', '#d04fd8', '#ff7d98', '#2f6df2', '#7b4fe0'];
+const gorunumOzeti = () => { const g = gorunum(); return `${(ZEMINLER.find(([id]) => id === g.zemin) || ZEMINLER[0])[1]()}, ${koyuMu(g) ? 'koyu' : 'açık'}`; };
 function gorunumUygula() {
   const g = gorunum(), r = document.documentElement, film = D?.haftanin && kapakUrl(D.haftanin.imdb, D.haftanin.film, 'medium');
   if (g.tema) r.dataset.theme = g.tema; else delete r.dataset.theme;
@@ -851,6 +875,7 @@ function gorunumUygula() {
   gokRenkleri(new Date().getHours()).forEach((v, i) => r.style.setProperty('--gok' + i, v));
   $('meta[name=theme-color]').content = koyuMu(g) ? '#3a332d' : etkin === 'kahve' ? '#f3e6d5' : '#eeeae3';
   for (const b of document.querySelectorAll('[data-z]')) b.setAttribute('aria-pressed', b.dataset.z === secili);
+  ozetYaz('gorunum', gorunumOzeti());
 }
 function gorunumDegistir(yeni) {
   const is = () => { yazar.yaz('fk_gorunum', JSON.stringify({ ...gorunum(), ...yeni })); gorunumUygula(); };
@@ -983,7 +1008,8 @@ function ciz() {
 
 const ISLER = {
   kapat: () => pencereKapat(),
-  profil: profilAc,
+  profil: () => profilAc(),
+  bolum: d => bolumSec(d.closest('.bolum').dataset.bolum),
   tema: () => gorunumDegistir({ tema: koyuMu(gorunum()) ? 'light' : 'dark' }),
   zemin: d => { gorunumDegistir({ zemin: d.dataset.z }); if (d.dataset.z === 'afis' && !D.haftanin) bildir(`${secilenAdi()} seçilince zemin onun ${sz('afişi', 'kapağı')} olacak.`); },
   sayac(d) { const o = d.parentElement.querySelector('output'); o.value = Math.min(20, Math.max(1, +o.value + +d.dataset.n)); },
@@ -993,7 +1019,7 @@ const ISLER = {
   'oner-ac': d => afisten(d, () => onerAc(d.dataset.id)),
   'kitap-ac': d => afisten(d, () => kitapOnerAc(arama.sonuc[+d.dataset.n])),
   'kitap-elle': () => kitapOnerAc(),
-  'tarih-sec': () => { profilAc(); $('#aTarih').scrollIntoView({ block: 'center' }); $('#aTarih').focus({ preventScroll: true }); },
+  'tarih-sec': () => { profilAc('yonetim'); $('#aTarih').scrollIntoView({ block: 'center' }); $('#aTarih').focus({ preventScroll: true }); },
   'kitap-genis': () => { scrollTo({ top: 0, behavior: azHareket() ? 'auto' : 'smooth' }); genisAra(); },   // bulunanlar en üste eklenir
   kulup: d => kulupSec(+d.dataset.id),
   'katil-ac': () => katilAc(),
@@ -1155,7 +1181,7 @@ document.addEventListener('change', async e => {
   const k = e.target.dataset.tercih;
   if (!k) return;
   const kutu = e.target;
-  try { durumAl(await cagir('fk_tercih', { p_token: token, p_tur: k, p_acik: kutu.checked })); }
+  try { durumAl(await cagir('fk_tercih', { p_token: token, p_tur: k, p_acik: kutu.checked })); ozetYaz('bildirim', bildirimOzeti()); }
   catch (h) { kutu.checked = !kutu.checked; bildir(h.message); }
 });
 // Bildirime dokununca açık uygulama ilgili bölüme geçer
