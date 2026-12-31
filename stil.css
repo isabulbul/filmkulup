@@ -272,9 +272,19 @@ input[type=date]::-webkit-date-and-time-value { text-align: start; }
 .bilgi { color: var(--soluk); }
 
 /* Arama */
-.arama { position: relative; padding: 12px; }
-.arama .ik { position: absolute; left: 27px; top: 50%; translate: 0 -50%; color: var(--soluk); z-index: 1; }
-.arama input { margin: 0; padding-left: 44px; border-radius: 999px; min-height: 50px; }
+/* Yazı yazılınca kutu daralır, yanından yuvarlak cam temizleme düğmesi ayrılır */
+.arama { position: relative; height: 56px; }
+.arama-kutu { display: flex; align-items: center; gap: 10px; height: 100%; margin-right: 0; padding: 0 6px 0 20px; border-radius: 999px; transition: margin-right .46s cubic-bezier(.3, 1.25, .4, 1), transform .3s cubic-bezier(.3, 1.2, .4, 1); }
+.arama-kutu .ik { width: 21px; height: 21px; color: var(--soluk); stroke-width: 2.1; transition: color .25s; }
+.arama-kutu:focus-within .ik, .dolu .ik { color: var(--yazi); }
+.arama-kutu input { flex: 1; margin: 0; min-height: 0; height: 100%; padding: 0 14px 0 0; border-radius: 0; background: none; box-shadow: none; font-size: 17px; }
+.arama-kutu input:focus { box-shadow: none; }
+.arama-kutu input::-webkit-search-cancel-button { display: none; }
+.arama-kutu:focus-within { transform: scale(1.015); outline: 1.5px solid color-mix(in srgb, var(--odak) 55%, transparent); outline-offset: -1px; }
+.arama .arama-sil { position: absolute; top: 0; right: 0; width: 56px; height: 56px; visibility: hidden; opacity: 0; transform: translateX(-34px) scale(.35); transition: transform .5s cubic-bezier(.34, 1.56, .64, 1), opacity .22s, visibility .3s; }
+.arama.dolu .arama-kutu { margin-right: 66px; }
+.arama.dolu .arama-sil { visibility: visible; opacity: 1; transform: none; }
+.arama.dolu .arama-sil:active { transform: scale(1.1); transition-duration: .2s; }
 .genis-ust { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 10px 10px 20px; border-radius: 999px; }
 .genis-ust span { line-height: 1.25; }
 .izgara { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 18px 12px; }

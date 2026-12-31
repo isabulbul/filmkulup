@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261231170922';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261231171936';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -303,8 +303,8 @@ function izlenenlerCiz() {
 function onerCiz() {
   const kalan = D.kulup.oneriSiniri - D.adaylar.filter(a => a.benimOnerim).length;
   return `<div class="sayfa">${baslik('ara', sz('Film öner', 'Kitap öner'), kalan > 0 ? `${kalan} öneri hakkın var` : 'Hakkın dolu, önce bir önerini geri çek')}
-    <div class="kart arama hak">${ik('ara')}
-      <input id="ara" type="search" enterkeyhint="search" autocomplete="off" placeholder="${sz('Film adı, Türkçe de olur', 'Kitap, yazar ya da link')}" aria-label="${sz('Film adı', 'Kitap adı, yazar ya da kitap linki')}" value="${esc(arama.q)}"></div>
+    <div class="arama ${arama.q ? 'dolu' : ''}"><div class="kart arama-kutu">${ik('buyutec')}<input id="ara" type="search" enterkeyhint="search" autocomplete="off" placeholder="${sz('Film adı, Türkçe de olur', 'Kitap, yazar ya da link')}" aria-label="${sz('Film adı', 'Kitap adı, yazar ya da kitap linki')}" value="${esc(arama.q)}"></div>
+      <button class="yuvarlak arama-sil" type="button" data-is="ara-sil" aria-label="Aramayı temizle">${ik('kapat')}</button></div>
     <div id="sonuclar" aria-live="polite">${sonucCiz()}</div></div>`;
 }
 
@@ -1173,6 +1173,7 @@ const ISLER = {
   'oner-ac': d => afisten(d, () => onerAc(d.dataset.id)),
   'kitap-ac': d => afisten(d, () => kitapOnerAc(arama.sonuc[+d.dataset.n])),
   'kitap-elle': () => kitapOnerAc(),
+  'ara-sil': () => { const a = $('#ara'); a.value = ''; a.focus(); a.dispatchEvent(new Event('input', { bubbles: true })); },
   'tarih-sec': () => { profilAc('yonetim'); $('#aTarih').scrollIntoView({ block: 'center' }); $('#aTarih').focus({ preventScroll: true }); },
   'kitap-genis': () => { scrollTo({ top: 0, behavior: azHareket() ? 'auto' : 'smooth' }); genisAra(); },   // bulunanlar en üste eklenir
   kulup: d => kulupSec(+d.dataset.id),
@@ -1312,12 +1313,12 @@ document.addEventListener('submit', e => {
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'aDonem') for (const x of pencere.querySelectorAll('[data-elle]')) x.hidden = (x.dataset.elle === '1') !== (e.target.value === 'elle');
-  if (e.target.id === 'ara') ara(e.target.value);
+  if (e.target.id === 'ara') { e.target.closest('.arama').classList.toggle('dolu', !!e.target.value); ara(e.target.value); }
   if (e.target.dataset.mesaj) sohbet(e.target.dataset.mesaj).taslak = e.target.value;
 });
 // Gönder'e dokununca klavye açık kalsın
-document.addEventListener('pointerdown', e => { if (e.target.closest('.gonder, .spoiler-d, .yanit-iptal')) e.preventDefault(); });
-document.addEventListener('mousedown', e => { if (e.target.closest('.gonder, .spoiler-d, .yanit-iptal')) e.preventDefault(); });
+document.addEventListener('pointerdown', e => { if (e.target.closest('.gonder, .spoiler-d, .yanit-iptal, .arama-sil')) e.preventDefault(); });
+document.addEventListener('mousedown', e => { if (e.target.closest('.gonder, .spoiler-d, .yanit-iptal, .arama-sil')) e.preventDefault(); });
 document.addEventListener('focusout', () => setTimeout(() => { if (cizimBekliyor && !document.activeElement?.dataset.mesaj) ciz(); }, 400));
 pencere.addEventListener('close', () => { ucusuBitir(); donusAfisi = null; if (D) sohbetleriKur(); });
 document.addEventListener('change', async e => {
