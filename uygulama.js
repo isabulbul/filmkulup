@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261231175203';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261231180442';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -676,7 +676,7 @@ function pencereAc(html) {
   if (!pencere.open) donusAfisi = kaynak;
   pencere.classList.toggle('afisten', !!kaynak);
   pencere.innerHTML = `<button class="kapat yuvarlak" type="button" data-is="kapat" aria-label="Kapat">${ik('kapat')}</button><div class="pencere">${html}</div>`;
-  if (!pencere.open) pencere.showModal();
+  if (!pencere.open) { pencere.showModal(); pencere.focus({ preventScroll: true }); }   // yoksa kapat düğmesi seçili gelir
   pencere.scrollTop = 0;
   sohbetleriKur(); fotolariGetir(); kapaklariBul();
   if (!kaynak) return;
@@ -1112,6 +1112,8 @@ function birak(e) {
 }
 for (const o of ['pointerup', 'pointercancel']) altMenu.addEventListener(o, birak);
 altMenu.addEventListener('dragstart', e => e.preventDefault());
+addEventListener('keydown', e => { if (e.key === 'Tab') document.documentElement.toggleAttribute('data-klavye', true); });
+addEventListener('pointerdown', () => document.documentElement.toggleAttribute('data-klavye', false));
 document.addEventListener('touchstart', () => {}, { passive: true });   // iPhone basılı görünümü (:active) ancak böyle gösterir
 
 // Aşağı kaydırınca alt menü küçülür ve yazıları gizlenir, yukarı kaydırınca geri gelir. Üst kenardaki bulanıklık da kaydırınca belirir.

@@ -10,7 +10,7 @@
   --kenar-alt: light-dark(rgb(255 255 255 / .55), rgb(255 255 255 / .09)); --cizgi: light-dark(rgb(20 26 36 / .1), rgb(255 236 216 / .12));
   --golge: light-dark(rgb(70 20 10 / .24), rgb(0 0 0 / .55)); --temas: light-dark(rgb(60 20 10 / .12), rgb(0 0 0 / .4));
   --kehribar: light-dark(#ffb648, #ffbf5e); --kehribar-yazi: #2b1a02; --isik: light-dark(rgb(255 170 60 / .5), rgb(255 176 70 / .4));
-  --tehlike: light-dark(#a51d12, #ffb0a8); --odak: light-dark(#0a6cdf, #7cb6ff);
+  --tehlike: light-dark(#a51d12, #ffb0a8); --odak: light-dark(#0a6cdf, #7cb6ff); --alan-secili: light-dark(rgb(92 66 42 / .62), rgb(255 238 220 / .55));
   /* Cam düğme: --dugme düğmenin kendisi, --parlama renkli düğmelerin üstüne binen ışık */
   --dugme: linear-gradient(180deg, light-dark(rgb(255 255 255 / .92), rgb(255 240 224 / .3)) 0%, light-dark(rgb(255 255 255 / .5), rgb(255 240 224 / .13)) 48%, light-dark(rgb(255 255 255 / .26), rgb(255 240 224 / .07)) 52%, light-dark(rgb(255 255 255 / .62), rgb(255 240 224 / .17)) 100%);
   --dugme-golge: inset 0 0 0 1px var(--kenar-ince), inset 0 1.5px 1px -.5px var(--kenar), inset 0 -5px 7px -5px light-dark(rgb(92 66 42 / .3), rgb(0 0 0 / .5)), 0 0 0 .5px light-dark(rgb(92 66 42 / .2), rgb(0 0 0 / .4)), 0 2px 4px -1px var(--temas), 0 9px 16px -7px light-dark(rgb(70 35 15 / .42), rgb(0 0 0 / .75));
@@ -35,7 +35,9 @@ h1, h2, h3 { font-weight: 650; letter-spacing: -.022em; line-height: 1.2; text-w
 h2 { font-size: 18px; }
 button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; border: 0; background: none; padding: 0; touch-action: manipulation; }
-:focus-visible { outline: 2px solid var(--odak); outline-offset: 2px; }
+/* Mavi çerçeve yalnızca klavyenin Tab tuşuyla gezenlere görünür, dokunanlara çıkmaz */
+:focus-visible { outline: 0; }
+[data-klavye] :focus-visible { outline: 2px solid var(--odak); outline-offset: 2px; }
 main:focus { outline: 0; }
 .soluk { color: var(--soluk); }
 .kucuk-yazi { font-size: 14px; }
@@ -112,7 +114,7 @@ input, textarea, select {
   display: block; width: 100%; min-height: 48px; margin-top: 6px; padding: 10px 14px; font-size: 16px; color: var(--yazi); background-color: var(--alan); border: 0; border-radius: 14px;
   box-shadow: inset 0 0 0 1px var(--alan-kenar), inset 0 1px 2px light-dark(rgb(0 0 0 / .05), rgb(0 0 0 / .2));
 }
-input:focus, textarea:focus, select:focus { outline: 0; box-shadow: inset 0 0 0 1.5px var(--odak), 0 0 0 4px color-mix(in srgb, var(--odak) 18%, transparent); }
+input:focus, textarea:focus, select:focus { box-shadow: inset 0 0 0 1.5px var(--alan-secili), inset 0 1px 2px light-dark(rgb(0 0 0 / .05), rgb(0 0 0 / .2)); }
 ::placeholder { color: var(--soluk); opacity: .85; }
 textarea { min-height: 88px; resize: vertical; }
 select {
@@ -182,7 +184,6 @@ input[type=date]::-webkit-date-and-time-value { text-align: start; }
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / .75), inset 0 2px 3px -1px #fff, inset 0 -3px 5px -2px rgb(255 255 255 / .8), inset 0 0 8px rgb(0 0 0 / .12), 0 2px 5px rgb(0 0 0 / .22), 0 6px 14px -4px rgb(0 0 0 / .3);
 }
 .secim:active input:checked:not(:disabled)::before { left: 13px; right: -4px; }
-.secim input:focus-visible { outline: 2px solid var(--odak); outline-offset: 2px; }
 
 .adimlar { margin: 14px 0; padding-left: 22px; }
 .adimlar li { margin-top: 10px; padding-left: 4px; }
@@ -217,7 +218,7 @@ input[type=date]::-webkit-date-and-time-value { text-align: start; }
 .yanit-iptal { position: relative; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; }
 .yanit-iptal::after { content: ""; position: absolute; inset: -5px; }
 .m.vurgu .balon { animation: vurgu 1.4s ease-out; }
-@keyframes vurgu { 0%, 45% { box-shadow: 0 0 0 3px var(--odak); } }
+@keyframes vurgu { 0%, 45% { box-shadow: 0 0 0 3px var(--kehribar); } }
 .balon.silik { display: grid; align-items: center; justify-items: center; overflow: hidden; }
 .balon.silik > * { grid-area: 1 / 1; }
 .balon .gizli { justify-self: start; filter: blur(7px); opacity: .5; user-select: none; -webkit-user-select: none; pointer-events: none; }
@@ -280,7 +281,8 @@ input[type=date]::-webkit-date-and-time-value { text-align: start; }
   background: light-dark(rgb(255 255 255 / .94), rgb(14 9 6 / .62));
   box-shadow: inset 0 0 0 1.5px light-dark(rgb(92 66 42 / .38), rgb(255 238 220 / .36)), inset 0 3px 6px -1px light-dark(rgb(70 35 15 / .2), rgb(0 0 0 / .6)), 0 1px 0 light-dark(rgb(255 255 255 / .8), rgb(255 255 255 / .08));
 }
-.arama .arama-kutu:focus-within { box-shadow: inset 0 0 0 2px var(--odak), inset 0 3px 6px -1px light-dark(rgb(70 35 15 / .16), rgb(0 0 0 / .5)), 0 0 0 4px color-mix(in srgb, var(--odak) 20%, transparent); }
+.arama .arama-kutu:focus-within { box-shadow: inset 0 0 0 1.5px var(--alan-secili), inset 0 3px 6px -1px light-dark(rgb(70 35 15 / .2), rgb(0 0 0 / .6)), 0 1px 0 light-dark(rgb(255 255 255 / .8), rgb(255 255 255 / .08)); }
+.arama input:focus-visible, .foto input:focus-visible { outline: 0; }
 .arama-kutu .ik { width: 21px; height: 21px; color: var(--soluk); stroke-width: 2.1; transition: color .25s; }
 .arama-kutu:focus-within .ik, .dolu .ik { color: var(--yazi); }
 .arama-kutu input { flex: 1; margin: 0; min-height: 0; height: 100%; padding: 0 14px 0 0; border-radius: 0; background: none; box-shadow: none; font-size: 17px; }
@@ -433,7 +435,7 @@ dialog #bildirim { bottom: calc(var(--alt-bosluk) + 24px); }
 .ozet { white-space: pre-line; }
 .foto { position: relative; margin-top: 16px; cursor: pointer; }
 .foto input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.foto:focus-within { outline: 3px solid var(--odak); outline-offset: 2px; }
+[data-klavye] .foto:focus-within { outline: 3px solid var(--odak); outline-offset: 2px; }
 .duzelt { margin-top: 12px; }
 #sonuclar { display: grid; gap: 16px; }
 .izgara button { overflow-wrap: anywhere; }
