@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261231171936';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261231175203';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -303,7 +303,7 @@ function izlenenlerCiz() {
 function onerCiz() {
   const kalan = D.kulup.oneriSiniri - D.adaylar.filter(a => a.benimOnerim).length;
   return `<div class="sayfa">${baslik('ara', sz('Film öner', 'Kitap öner'), kalan > 0 ? `${kalan} öneri hakkın var` : 'Hakkın dolu, önce bir önerini geri çek')}
-    <div class="arama ${arama.q ? 'dolu' : ''}"><div class="kart arama-kutu">${ik('buyutec')}<input id="ara" type="search" enterkeyhint="search" autocomplete="off" placeholder="${sz('Film adı, Türkçe de olur', 'Kitap, yazar ya da link')}" aria-label="${sz('Film adı', 'Kitap adı, yazar ya da kitap linki')}" value="${esc(arama.q)}"></div>
+    <div class="arama ${arama.q ? 'dolu' : ''}"><div class="kart arama-kutu">${ik('buyutec')}<input id="ara" type="search" enterkeyhint="search" autocomplete="off" placeholder="${sz('Film ara, Türkçe adı da olur', 'Kitap, yazar ara ya da link yapıştır')}" aria-label="${sz('Film adı', 'Kitap adı, yazar ya da kitap linki')}" value="${esc(arama.q)}"></div>
       <button class="yuvarlak arama-sil" type="button" data-is="ara-sil" aria-label="Aramayı temizle">${ik('kapat')}</button></div>
     <div id="sonuclar" aria-live="polite">${sonucCiz()}</div></div>`;
 }
