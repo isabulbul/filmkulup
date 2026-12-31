@@ -283,6 +283,23 @@ input[type=date]::-webkit-date-and-time-value { text-align: start; }
 #alt a:not([aria-current]) { color: var(--soluk); }
 #alt a { display: grid; justify-items: center; align-content: center; gap: 2px; height: 56px; border-radius: 999px; text-decoration: none; font-size: 13px; font-weight: 600; letter-spacing: -.01em; }
 #alt .ik { width: 22px; height: 22px; }
+#alt { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transform-origin: 50% 100%; transition: transform .34s cubic-bezier(.3, 1.2, .4, 1); }
+#alt.surukleniyor a[aria-current]:not(.uzerinde) { color: var(--soluk); }
+#alt a.uzerinde { color: var(--yazi); }
+/* Aşağı kaydırılınca küçülür, bkz. kaydirildi() */
+#alt .ik { transition: transform .3s cubic-bezier(.3, 1.2, .4, 1); }
+#alt a span { transition: opacity .18s; }
+#alt.ince { transform: scale(.8); }
+#alt.ince .ik { transform: translateY(11px) scale(1.18); }
+#alt.ince a span { opacity: 0; }
+
+/* Üst kenar: kartlar ekranın dışına keskin kesilmeden, buğulanarak çıkar */
+#kenar::before, #kenar::after {
+  content: ""; position: fixed; inset: 0 0 auto; z-index: 4; height: calc(env(safe-area-inset-top, 0px) + 40px); pointer-events: none; opacity: 0; transition: opacity .25s;
+  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); -webkit-mask-image: linear-gradient(#000 30%, transparent); mask-image: linear-gradient(#000 30%, transparent);
+}
+#kenar::after { height: calc(env(safe-area-inset-top, 0px) + 24px); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+[data-kaydi] #kenar::before, [data-kaydi] #kenar::after { opacity: 1; }
 
 /* Pencere */
 dialog {
@@ -365,7 +382,7 @@ dialog #bildirim { bottom: calc(var(--alt-bosluk) + 24px); }
   .film-ust h2 { font-size: 42px; }
   dialog { margin-bottom: auto; }
 }
-@media (prefers-reduced-transparency: reduce) { .kart, #alt, dialog { -webkit-backdrop-filter: none; backdrop-filter: none; background: light-dark(#f4f0ea, #2a1f19); } }
+@media (prefers-reduced-transparency: reduce) { #kenar { display: none; } .kart, #alt, dialog { -webkit-backdrop-filter: none; backdrop-filter: none; background: light-dark(#f4f0ea, #2a1f19); } }
 [data-hareket=kapali] *, [data-hareket=kapali] *::before, [data-hareket=kapali] *::after { animation: none !important; transition: none !important; }
 
 /* Kulüp geçişi ve kitap */
