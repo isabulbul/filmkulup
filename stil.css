@@ -42,7 +42,7 @@ main:focus { outline: 0; }
 .soluk { color: var(--soluk); }
 .kucuk-yazi { font-size: 14px; }
 .ik { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.bekle { padding: 34vh 24px 0; text-align: center; color: var(--soluk); }
+.bekle { width: fit-content; max-width: calc(100% - 28px); margin: 34vh auto 0; padding: 14px 24px; border-radius: 26px; text-align: center; color: var(--soluk); background: light-dark(rgb(247 243 238 / .93), rgb(48 36 29 / .94)); box-shadow: inset 0 0 0 1px var(--kenar-alt), 0 12px 26px -14px var(--golge); }
 
 /* Zeminler */
 body::before, body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; }
@@ -50,7 +50,7 @@ body::after { display: none; }
 body::before { background: radial-gradient(90% 70% at 30% 0%, light-dark(#f6f3ee, #4d443d) 0%, transparent 60%), radial-gradient(80% 80% at 100% 100%, light-dark(#a8a198, #110d0b) 0%, transparent 70%), linear-gradient(160deg, light-dark(#e2ddd5, #2e2824), light-dark(#bdb6ac, #191512)); }
 .zemin-kahve body::before { background: radial-gradient(75% 60% at 18% 0%, light-dark(#fbf1e4, rgb(201 142 84 / .42)) 0%, transparent 62%), radial-gradient(60% 55% at 92% 100%, light-dark(#b98a62, #4a2a1b) 0%, transparent 70%), linear-gradient(165deg, light-dark(#e6d3bc, #2d1e16), light-dark(#c9a585, #130c08)); }
 .zemin-gok body::before { background: radial-gradient(58% 64% at 12% 14%, var(--gok1) 0%, transparent 70%), radial-gradient(52% 60% at 88% 10%, var(--gok2) 0%, transparent 70%), radial-gradient(64% 70% at 84% 92%, var(--gok3) 0%, transparent 72%), radial-gradient(56% 60% at 8% 96%, var(--gok4) 0%, transparent 70%), var(--gok0); }
-.zemin-gok body::after { display: block; background: light-dark(rgb(255 255 255 / .22), rgb(10 8 20 / .5)); }
+.zemin-gok body::after { display: block; background: light-dark(rgb(255 255 255 / .36), rgb(10 8 20 / .5)); }
 /* Seçilen afişin renkleri yukarıdan aşağı sönerek sayfaya yansır */
 .yansima body::after {
   display: block; inset: -70px; background: linear-gradient(light-dark(transparent, rgb(16 10 7 / .36)), light-dark(transparent, rgb(16 10 7 / .36))), var(--afis) center 30% / cover; filter: blur(58px) saturate(1.7); opacity: .5;
@@ -135,7 +135,11 @@ input[type=date]::-webkit-date-and-time-value { text-align: start; }
 .ikili { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
 .ikili > div { margin-top: 16px; }
 .ikili label { margin: 0; }
-.seg { border-radius: 999px; background: light-dark(rgb(92 66 42 / .08), rgb(0 0 0 / .2)); box-shadow: inset 0 0 0 1px var(--alan-kenar); }
+/* Zemin ne renk olursa olsun yazılar okunsun diye alt menüyle aynı dolgun camdan */
+.seg {
+  border-radius: 999px; background: light-dark(rgb(247 243 238 / .93), rgb(48 36 29 / .94)); -webkit-backdrop-filter: blur(26px) saturate(180%); backdrop-filter: blur(26px) saturate(180%);
+  box-shadow: inset 0 0 0 1px var(--kenar-alt), inset 1.5px 2px 1px -1px var(--kenar), 0 12px 26px -14px var(--golge);
+}
 .seg :is(button, .sekme) { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 4px; border-radius: 999px; font-weight: 600; font-size: 14px; }
 .seg :is(button, .sekme) > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .seg button { color: var(--soluk); transition: color .25s; }

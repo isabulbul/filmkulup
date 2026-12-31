@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261231204344';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261231205820';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -842,7 +842,7 @@ function profilAc(istenen) {
     <div class="bolumler">${bildirimAyari()}
     ${bolum('gorunum', 'Görünüm', gorunumOzeti(), `<div class="ray" role="group" aria-label="Görünüm"><button type="button" data-is="tema" aria-label="Açık ya da koyu temaya geç">${ik('tema')}</button>
       ${camKutu('zemin', 'zeminler', 'Zemin', ZEMINLER.map(([id, ad]) => `<button type="button" data-is="zemin" data-z="${id}" title="${ad()}" aria-label="Zemin: ${ad()}"><i class="r-${id}"></i></button>`), ZEMINLER.findIndex(([id]) => id === (gorunum().zemin || 'tas')))}</div>
-    <div class="secimler"><label class="secim"><span>Hareketler<small>Kayan sekme, afişten açılan kart</small></span><input type="checkbox" role="switch" id="hareket" ${azHareket() ? '' : 'checked'}></label></div>`)}
+    <div class="secimler"><label class="secim"><span>Hareketler<small>${telefonAz.matches ? 'Cihazının “Hareketi azalt” ayarı açık. Bu düğmeyle yalnızca burada açabilirsin.' : 'Kayan cam, afişten açılan kart'}</small></span><input type="checkbox" role="switch" id="hareket" ${azHareket() ? '' : 'checked'}></label></div>`)}
     ${bolum('uyeler', 'Üyeler', `${D.uyeler.length} kişi`, `<ul class="uyeler">${D.uyeler.map(u => {
       const kurucu = u.id === D.uyeler.find(x => x.yonetici)?.id, islem = y && u.id !== D.ben.id && !kurucu;
       const d = (i, ad, onay, sil) => `<button class="metin ${sil ? 'sil' : ''}" data-is="yonet" data-islem="${i}" data-uye="${u.id}" data-onay="${onay}">${ad}</button>`;
