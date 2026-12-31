@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261231142027';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20261231143701';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -89,6 +89,7 @@ function kulupSec(id) {
   const k = kulupler.find(x => x.id === id);
   if (!k || id === aktif && D) return;
   if (D) onbellek.set(aktif, D);
+  const cam = $('.gecis .cam'); gecisUcusu = cam && { once: cam.getBoundingClientRect() };
   aktif = id; token = k.token; D = onbellek.get(id) || null;
   arama = { q: '', sonuc: null, hata: '' }; siralama = 'yeni'; sonSayfa = '';
   kulupleriYaz();
@@ -203,7 +204,7 @@ const ik = ad => `<svg class="ik" aria-hidden="true"><use href="#i-${ad}"/></svg
 const kisi = (ad, dolu) => `<span class="kisi ${dolu ? 'dolu' : ''}" aria-hidden="true">${esc(basHarf(ad))}</span>`;
 const KISA = { film: 'Film', kitap: 'Kitap' };
 const gecis = () => kulupler.length < 2 ? '' : `<div class="seg gecis" role="group" aria-label="Kulüp">${kulupler.map(k =>
-  `<button type="button" data-is="kulup" data-id="${k.id}" aria-pressed="${k.id === aktif}">${ik(k.tip === 'kitap' ? 'kitap' : 'bilet')}${esc(kulupler.filter(x => x.tip === k.tip).length > 1 ? k.ad : KISA[k.tip])}</button>`).join('')}</div>`;
+  `<button type="button" data-is="kulup" data-id="${k.id}" aria-pressed="${k.id === aktif}">${k.id === aktif ? '<i class="cam" aria-hidden="true"></i>' : ''}${ik(k.tip === 'kitap' ? 'kitap' : 'bilet')}${esc(kulupler.filter(x => x.tip === k.tip).length > 1 ? k.ad : KISA[k.tip])}</button>`).join('')}</div>`;
 const baslik = (simge, ad, alt) => `${gecis()}<header class="kart bas"><span class="yuvarlak">${ik(simge)}</span><div><h1>${esc(ad)}</h1><p>${alt}</p></div>
   <button class="yuvarlak" type="button" data-is="profil" aria-label="Profil, davet ve görünüm">${esc(basHarf(D.ben.ad))}</button></header>`;
 const sayi = n => Number(n).toLocaleString('tr-TR', { maximumFractionDigits: 1 });
@@ -630,7 +631,9 @@ function bildirimAyari() {
 
 // ---------- Pencereler ----------
 
-const azHareket = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Hareketler telefonun "Hareketi azalt" ayarına uyar; profildeki düğmeyle yalnızca bu uygulamada değiştirilebilir
+const telefonAz = matchMedia('(prefers-reduced-motion: reduce)');
+const azHareket = () => { const h = gorunum().hareket; return h ? h === 'kapali' : telefonAz.matches; };
 
 // Afişine dokunulan film ya da kitabın penceresi o afişin içinden büyür, kapanınca oraya döner.
 // Pencere, içindeki afiş dokunulan afişin tam üstüne gelecek kadar küçültülür ve yalnızca afişi görünecek biçimde kırpılır.
@@ -800,6 +803,7 @@ function profilAc() {
     <h3>Görünüm</h3>
     <div class="ray" role="group" aria-label="Görünüm"><button type="button" data-is="tema" aria-label="Açık ya da koyu temaya geç">${ik('tema')}</button>
       ${ZEMINLER.map(([id, ad]) => `<button type="button" data-is="zemin" data-z="${id}" title="${ad()}" aria-label="Zemin: ${ad()}"><i class="r-${id}"></i></button>`).join('')}</div>
+    <div class="secimler"><label class="secim"><span>Hareketler<small>Kayan sekme, afişten açılan kart</small></span><input type="checkbox" role="switch" id="hareket" ${azHareket() ? '' : 'checked'}></label></div>
     <h3>${D.uyeler.length} üye</h3>
     <ul class="uyeler">${D.uyeler.map(u => {
       const kurucu = u.id === D.uyeler.find(x => x.yonetici)?.id, islem = y && u.id !== D.ben.id && !kurucu;
@@ -839,6 +843,7 @@ function gorunumUygula() {
   const g = gorunum(), r = document.documentElement, film = D?.haftanin && kapakUrl(D.haftanin.imdb, D.haftanin.film, 'medium');
   if (g.tema) r.dataset.theme = g.tema; else delete r.dataset.theme;
   if (film) r.style.setProperty('--afis', `url("${film}")`); else r.style.removeProperty('--afis');
+  r.dataset.hareket = azHareket() ? 'kapali' : 'acik';
   const secili = ZEMINLER.some(([id]) => id === g.zemin) ? g.zemin : 'tas';
   const etkin = secili === 'afis' && !film ? 'tas' : secili;   // henüz haftanın filmi yoksa
   // Taş ve kahve zeminde seçilen filmin ya da kitabın renkleri sayfanın üstüne hafifçe yansır
@@ -849,7 +854,7 @@ function gorunumUygula() {
 }
 function gorunumDegistir(yeni) {
   const is = () => { yazar.yaz('fk_gorunum', JSON.stringify({ ...gorunum(), ...yeni })); gorunumUygula(); };
-  if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(is); else is();
+  if (document.startViewTransition && !azHareket()) document.startViewTransition(is); else is();
 }
 
 // ---------- Giriş ----------
@@ -919,25 +924,39 @@ const SAYFALAR = { hafta: haftaCiz, adaylar: adaylarCiz, oner: onerCiz, izlenenl
 const sayfa = () => SAYFALAR[location.hash.slice(1)] ? location.hash.slice(1) : 'hafta';
 let sonSayfa = '';
 
-// Seçili sekmenin camı: gidilen yöndeki kenar önce, arkadaki sonra varır; cam kayarken uzayıp toparlanır.
+// Seçilenin arkasındaki cam: gidilen yöndeki kenar önce, arkadaki sonra varır; cam kayarken uzayıp toparlanır.
 // Kareler önden hesaplanır ve yalnızca transform değişir: telefonda hareketi ekran kartı yürütür, sayfa çizimi onu kesemez.
+// once: camın eski yeri, taban: transform yokken sol kenarı, gecen: yarıda kalmışsa kaçıncı milisaniyeden sürecek
+const CAM_SURE = 520;
+function camKaydir(cam, once, taban, gecen = 0) {
+  if (azHareket() || !cam.animate || !once.width) return;
+  const son = cam.getBoundingClientRect(), sag = son.left > once.left;
+  const yavasla = t => 1 - (1 - t) ** 3, ara = (a, b, o) => a + (b - a) * o;
+  const on = t => yavasla(Math.min(1, t / .5)), arka = t => { const u = Math.max(0, (t - .14) / .86); return yavasla(u) + Math.sin(u * Math.PI) * .05 * u; };
+  cam.animate(Array.from({ length: 27 }, (_, n) => {
+    const t = n / 26, x = ara(once.left, son.left, (sag ? arka : on)(t)), y = ara(once.right, son.right, (sag ? on : arka)(t));
+    return { transform: `translateX(${(x - taban(son)).toFixed(2)}px) scaleX(${((y - x) / son.width).toFixed(4)})` };
+  }), { duration: CAM_SURE, easing: 'linear' }).currentTime = gecen;
+}
+
 let sekmeSirasi = -1;
 function sekmeSec() {
   const l = [...document.querySelectorAll('#alt a')], i = l.findIndex(a => a.hash === '#' + sayfa());
   l.forEach((a, n) => n === i ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   if (i === sekmeSirasi) return;
-  const cam = $('#alt .cam'), once = cam.getBoundingClientRect(), ilk = sekmeSirasi < 0 || !once.width;
+  const cam = $('#alt .cam'), once = cam.getBoundingClientRect(), ilk = sekmeSirasi < 0;
   cam.getAnimations?.().forEach(a => a.cancel());
   $('#alt').style.setProperty('--n', i); sekmeSirasi = i;
-  if (ilk || azHareket() || !cam.animate) return;
-  const son = cam.getBoundingClientRect(), taban = son.left - i * (son.width + 2), sag = son.left > once.left;
-  const yavasla = t => 1 - (1 - t) ** 3, SURE = 520;
-  const on = t => yavasla(Math.min(1, t / .5)), arka = t => { const u = Math.max(0, (t - .14) / .86); return yavasla(u) + Math.sin(u * Math.PI) * .05 * u; };
-  const ara = (a, b, o) => a + (b - a) * o;
-  cam.animate(Array.from({ length: 27 }, (_, n) => {
-    const t = n / 26, x = ara(once.left, son.left, (sag ? arka : on)(t)), y = ara(once.right, son.right, (sag ? on : arka)(t));
-    return { transform: `translateX(${(x - taban).toFixed(2)}px) scaleX(${((y - x) / son.width).toFixed(4)})` };
-  }), { duration: SURE, easing: 'linear' });
+  if (!ilk) camKaydir(cam, once, son => son.left - i * (son.width + 2));
+}
+
+// Film ve kitap arasındaki geçiş düğmesi her çizimde yenilenir; hareket sürerken yeniden çizilirse kaldığı yerden sürer
+let gecisUcusu = null;
+function gecisKaydir() {
+  const cam = $('.gecis .cam');
+  if (!gecisUcusu || !cam) return;
+  const gecen = performance.now() - (gecisUcusu.an ??= performance.now());
+  if (gecen >= CAM_SURE) gecisUcusu = null; else camKaydir(cam, gecisUcusu.once, son => son.left, gecen);
 }
 
 function ciz() {
@@ -959,7 +978,7 @@ function ciz() {
   else if (anahtar) icerik.querySelector(anahtar)?.focus({ preventScroll: true });
   document.title = D.kulup.ad;
   if (!pencere.open) sohbetleriKur();
-  okunmamisCiz(); gecisIsaretle(); fotolariGetir(); kapaklariBul();
+  okunmamisCiz(); gecisIsaretle(); gecisKaydir(); fotolariGetir(); kapaklariBul();
 }
 
 const ISLER = {
@@ -975,7 +994,7 @@ const ISLER = {
   'kitap-ac': d => afisten(d, () => kitapOnerAc(arama.sonuc[+d.dataset.n])),
   'kitap-elle': () => kitapOnerAc(),
   'tarih-sec': () => { profilAc(); $('#aTarih').scrollIntoView({ block: 'center' }); $('#aTarih').focus({ preventScroll: true }); },
-  'kitap-genis': () => { scrollTo({ top: 0, behavior: 'smooth' }); genisAra(); },   // bulunanlar en üste eklenir
+  'kitap-genis': () => { scrollTo({ top: 0, behavior: azHareket() ? 'auto' : 'smooth' }); genisAra(); },   // bulunanlar en üste eklenir
   kulup: d => kulupSec(+d.dataset.id),
   'katil-ac': () => katilAc(),
   'kitap-kur': d => onayla(d, d.dataset.onay, () => dugmeyle(d, async () => {
@@ -1022,7 +1041,7 @@ const ISLER = {
   'mesaja-git'(d) {
     const h = d.closest('.mesajlar').querySelector(`[data-m="${d.dataset.id}"]`);
     if (!h) return bildir('Bu mesaj artık listede yok.');
-    h.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    h.scrollIntoView({ block: 'center', behavior: azHareket() ? 'auto' : 'smooth' });
     h.classList.remove('vurgu'); void h.offsetWidth; h.classList.add('vurgu');
   },
   'uye-sec'(d) {
@@ -1131,6 +1150,8 @@ document.addEventListener('change', async e => {
     e.target.parentElement.querySelector('span').textContent = 'Kapağı değiştir';
     return;
   }
+  // Telefonun ayarıyla aynıysa seçim saklanmaz, sonradan telefondaki değişikliği izlemeyi sürdürür
+  if (e.target.id === 'hareket') return gorunumDegistir({ hareket: e.target.checked === !telefonAz.matches ? undefined : e.target.checked ? 'acik' : 'kapali' });
   const k = e.target.dataset.tercih;
   if (!k) return;
   const kutu = e.target;
@@ -1152,6 +1173,7 @@ document.addEventListener('error', e => {
   if (y) r.src = y; else r.remove();
 }, true);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', gorunumUygula);
+telefonAz.addEventListener('change', gorunumUygula);
 if ('Notification' in window) {
   navigator.permissions?.query({ name: 'notifications' }).then(p => { p.onchange = izinSonradanVerildi; }).catch(() => {});
   document.addEventListener('visibilitychange', () => { if (!document.hidden) izinSonradanVerildi(); });   // ayarlardan dönünce
