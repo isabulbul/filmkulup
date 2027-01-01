@@ -157,7 +157,8 @@ input[type=date]::-webkit-date-and-time-value { text-align: start; }
   transform-origin: 0 50%; transform: translateX(calc(var(--n) * (100% + var(--ara)))); will-change: transform; pointer-events: none;
 }
 .mercek { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; visibility: hidden; background: linear-gradient(180deg, light-dark(rgb(255 255 255 / .75), rgb(255 240 224 / .16)), light-dark(rgb(255 255 255 / .1), rgb(255 240 224 / .02)) 45%, light-dark(rgb(255 255 255 / .5), rgb(255 240 224 / .1))), light-dark(#f3eee7, #32261f); }
-.buk { position: absolute; inset: 0; }
+.buk, .kes { position: absolute; inset: 0; }
+.kes { overflow: hidden; }
 .kopya { position: absolute; left: 0; top: 0; width: calc(var(--adet, 2) * 100% + (var(--adet, 2) - 1) * var(--ara)); height: 100%; transform-origin: 0 0; display: grid; grid-template-columns: repeat(var(--adet, 2), minmax(0, 1fr)); gap: var(--ara); color: var(--yazi); }
 .kopya .sekme { position: relative; }
 .mercekli > .cam { z-index: 2; }

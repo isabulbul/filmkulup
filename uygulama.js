@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20261231210356';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20270101150511';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -970,30 +970,35 @@ let sonSayfa = '';
 // Parmak değince o öğeye gelip şişer ve merceğe dönüşür, sürüklenince parmağı izler, kalkınca öğe seçilir.
 // Mercek: kutunun büyütülmüş ve kenarlarda bükülmüş bir kopyası. Yöntem: github.com/leefanv/liqui-design (MIT)
 const CAM_SURE = 520, MERCEK = 1.14, SISME = 1.09;
-const camHtml = '<span class="cam" aria-hidden="true"><span class="mercek"><span class="buk"><span class="kopya"></span></span></span></span>';
+const camHtml = '<span class="cam" aria-hidden="true"><span class="mercek"><span class="buk"><span class="kes"><span class="kopya"></span></span></span></span></span>';
 const camKutu = (ad, sinif, etiket, dugmeler, secili) => `<div class="${sinif}" data-cam="${ad}" style="--adet:${dugmeler.length};--n:${Math.max(0, secili)}" role="group" aria-label="${etiket}">${camHtml}${dugmeler.join('')}</div>`;
 const camlar = new Map();   // sayfa yeniden çizilince kutular değişir, camın hâli burada kalır
 let tutus = null, camNesli = 0;
 const camSecili = c => c.ogeler.findIndex(o => o.getAttribute('aria-pressed') === 'true' || o.hasAttribute('aria-current'));
 
 // Camın hâli: x sol kenarı, gx ve gy enine ve boyuna uzaması, m içindekinin büyütmesi. h boşsa cam seçili öğede dinleniyordur.
-const camEn = c => c.cam.offsetWidth;
+const camBoy = c => c.kutu.clientHeight - 2 * c.pay;
+const camEn = c => c.kutu.clientWidth && (c.kutu.clientWidth - 2 * c.pay - (c.ogeler.length - 1) * c.ara) / c.ogeler.length;   // dinlenirkenki eni
 const camDinlenme = (c, i) => ({ x: i * (camEn(c) + c.ara), gx: 1, gy: 1, m: 1 });
 const camSisme = w => 1 + Math.min(SISME - 1, 8 / w);   // geniş camlar enine en çok 8 piksel şişer, ekran kenarına değmesin
 const camSismis = (c, i) => { const w = camEn(c), gx = camSisme(w); return { x: i * (w + c.ara) - w * (gx - 1) / 2, gx, gy: SISME, m: MERCEK }; };
 const camHali = c => c.h || camDinlenme(c, c.n);
+const tam = v => Math.round(v * devicePixelRatio) / devicePixelRatio;   // yarım piksele düşen cam bulanık ve kayık çiziliyor
 function camKoy(c, h) {
   c.h = h;
-  c.cam.style.transform = `translateX(${h.x.toFixed(2)}px) scale(${h.gx.toFixed(4)}, ${h.gy.toFixed(4)})`;
+  // Cam ölçeklenmez, gerçekten genişler: Safari ölçeklenen camda bükmenin içini kaydırıyor, köşeler de böyle yuvarlak kalıyor
+  const w = camEn(c), b = camBoy(c), en = tam(h.gx * w), boy = tam(h.gy * b), s = c.cam.style, x = tam(h.x + (h.gx * w - en) / 2);
+  s.width = en + 'px'; s.height = boy + 'px'; s.transform = `translate(${x}px, ${tam((b - boy) / 2)}px)`;
   if (!c.mercekli) return;
   // Cam nereye gitse, uzasa da kopya kutunun üstünde durur ve camın ortasından büyür
-  const w = camEn(c), b = c.cam.offsetHeight, k = c.kopya.style;
-  k.left = (w / 2 - (h.x + h.gx * w / 2) * h.m / h.gx).toFixed(2) + 'px'; k.top = (b / 2 * (1 - h.m / h.gy)).toFixed(2) + 'px';
-  k.transform = `scale(${(h.m / h.gx).toFixed(4)}, ${(h.m / h.gy).toFixed(4)})`;
+  const k = c.kopya.style;
+  k.width = c.kutu.clientWidth - 2 * c.pay + 'px'; k.height = b + 'px';
+  k.left = (en / 2 - (x + en / 2) * h.m).toFixed(2) + 'px'; k.top = ((boy - b * h.m) / 2).toFixed(2) + 'px'; k.transform = `scale(${h.m.toFixed(4)})`;   // translate olursa Safari süzgeçte kopyayı çizmiyor
+  mercekBoyu(c, en, boy);
 }
 function camDinlen(c) {
   c.no++; c.h = null; c.mercekli = false;
-  c.kutu.classList.remove('mercekli'); c.kopya.replaceChildren(); c.cam.style.transform = ''; c.kutu.style.setProperty('--n', c.n);
+  c.kutu.classList.remove('mercekli'); c.kopya.replaceChildren(); c.cam.style.width = c.cam.style.height = c.cam.style.transform = ''; c.kutu.style.setProperty('--n', c.n);
 }
 // Cam şimdiki hâlinden hedefe uzayarak gider. kal verilirse orada öyle durur, verilmezse seçili öğede dinlenir.
 function camGit(c, hedef, kal, sure = CAM_SURE) {
@@ -1039,30 +1044,38 @@ function camlariBagla() {
   }
 }
 
-// Kenarlarda içeri doğru büken harita: kırmızı yatay, yeşil düşey kaymayı taşır. Her cam boyu için bir kez çizilir.
-// Safari (iPhone'daki bütün tarayıcılar) süzgecin içini büyüyen camda kaydırarak çiziyor; orada bükme yok, yalnızca büyütme var
-const bukme = !(/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Android/.test(navigator.userAgent));
+// Kenarlarda içeri doğru büken harita: kırmızı yatay, yeşil düşey kaymayı, mavi de bükülen kenarı taşır. Her cam boyu için bir kez çizilir, cam uzadıkça onunla esner.
+// Bükme noktaları yumuşatmadan taşıyor; kenar bu yüzden hafifçe bulanıklaştırılır, ortası keskin kalır.
+// Safari süzgeçten önce taşanı kesmezse ölçüyü taşan kısımdan başlatıp içeriği kaydırıyor; .kes bunun için.
 const mercekler = new Map();
 function mercekHazirla(c) {
-  const w = camEn(c), b = c.cam.offsetHeight, ad = `mercek-${w}-${b}`;
-  if (!bukme || !w) return '';
-  if (mercekler.has(ad)) return ad;
-  const t = document.createElement('canvas'), K = 2, W = w * K, B = b * K; t.width = W; t.height = B;
-  const cz = t.getContext('2d'), v = cz.createImageData(W, B), r = b / 2, KENAR = 10;
+  const w = Math.round(camEn(c)), b = Math.round(camBoy(c)), ad = `mercek-${c.kutu.dataset.cam}`, boy = `${w}-${b}`;
+  if (!w || b < 1) return '';
+  if (mercekler.get(ad)?.boy === boy) return ad;
+  const t = document.createElement('canvas'), K = 3, W = w * K, B = b * K; t.width = W; t.height = B;
+  const cz = t.getContext('2d'), v = cz.createImageData(W, B), r = b / 2, KENAR = 11;
   for (let y = 0; y < B; y++) for (let x = 0; x < W; x++) {
     const px = (x + .5) / K, py = (y + .5) / K, nx = px - Math.max(r, Math.min(w - r, px)), ny = py - r, u = Math.hypot(nx, ny) || 1;
     const g = Math.max(0, Math.min(1, 1 - (r - u) / KENAR)) ** 2, n = (y * W + x) * 4;
-    v.data[n] = 127.5 - nx / u * g * 127; v.data[n + 1] = 127.5 - ny / u * g * 60; v.data[n + 2] = 128; v.data[n + 3] = 255;
+    v.data[n] = 127.5 - nx / u * g * 127; v.data[n + 1] = 127.5 - ny / u * g * 60; v.data[n + 2] = 255 * Math.min(1, g * 12); v.data[n + 3] = 255;
   }
   cz.putImageData(v, 0, 0);
-  const adres = t.toDataURL(), resim = new Image(); resim.src = adres; mercekler.set(ad, resim);   // ilk dokunuşta hazır olsun
+  const adres = t.toDataURL(), resim = new Image(); resim.src = adres;   // ilk dokunuşta hazır olsun
+  document.getElementById(ad)?.closest('svg').remove();
   document.body.insertAdjacentHTML('beforeend', `<svg width="0" height="0" aria-hidden="true" style="position:absolute;pointer-events:none"><filter id="${ad}" x="0" y="0" width="${w}" height="${b}" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-    <feImage href="${adres}" x="0" y="0" width="${w}" height="${b}" preserveAspectRatio="none" result="harita"/><feDisplacementMap in="SourceGraphic" in2="harita" scale="12" xChannelSelector="R" yChannelSelector="G"/></filter></svg>`);
+    <feImage href="${adres}" x="0" y="0" width="${w}" height="${b}" preserveAspectRatio="none" result="harita"/><feDisplacementMap in="SourceGraphic" in2="harita" scale="7" xChannelSelector="R" yChannelSelector="G" result="bukuk"/>
+    <feGaussianBlur in="bukuk" stdDeviation=".45" result="yumusak"/><feColorMatrix in="harita" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0" result="kenar"/>
+    <feComposite in="yumusak" in2="kenar" operator="in" result="dis"/><feComposite in="bukuk" in2="kenar" operator="out" result="orta"/><feComposite in="dis" in2="orta" operator="arithmetic" k2="1" k3="1"/></filter></svg>`);
+  const suzgec = document.getElementById(ad);
+  mercekler.set(ad, { boy, resim, parcalar: [suzgec, suzgec.firstElementChild] });
   return ad;
+}
+function mercekBoyu(c, en, boy) {
+  for (const p of mercekler.get(`mercek-${c.kutu.dataset.cam}`)?.parcalar || []) { p.setAttribute('width', en); p.setAttribute('height', boy); }
 }
 function mercekDoldur(c) {
   const suzgec = mercekHazirla(c);
-  c.kopya.parentElement.style.filter = suzgec ? `url(#${suzgec})` : '';
+  c.kopya.closest('.buk').style.filter = suzgec ? `url(#${suzgec})` : '';
   c.kopya.replaceChildren(...c.ogeler.map(a => { const k = document.createElement('span'); k.className = 'sekme ' + a.className; k.append(...[...a.childNodes].map(x => x.cloneNode(true))); return k; }));
   c.kutu.classList.add('mercekli');
 }
@@ -1192,7 +1205,7 @@ function ciz() {
   document.title = D.kulup.ad;
   if (!pencere.open) sohbetleriKur();
   okunmamisCiz(); gecisIsaretle(); camlariBagla(); fotolariGetir(); kapaklariBul();
-  if (bukme && !azHareket()) setTimeout(() => camlar.forEach(mercekHazirla), 300);
+  if (!azHareket()) setTimeout(() => camlar.forEach(mercekHazirla), 300);
 }
 
 const ISLER = {
