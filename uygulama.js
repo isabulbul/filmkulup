@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20270101150511';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20270101173847';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -452,9 +452,7 @@ function balon(m, id, silinir, acik) {
     ? `<p class="balon silik"><span class="gizli" aria-hidden="true">Bu ${sz('filmin', 'kitabın')} sonunda olanlar</span><span class="not">Spoiler, puan verince açılır</span></p>`
     : `<div class="balon">${alt}${esc(m.metin)}${m.spoiler ? ' <span class="etiket">Spoiler</span>' : ''}</div>`;
   if (kilitli && !silinir) return `<div class="satir">${b}</div>`;   // okuyamadığı mesaja yanıt veremez
-  return `<div class="satir">${b}<button class="uc-nokta" type="button" data-is="mesaj-sec" data-id="${m.id}" data-film="${id}" aria-label="${m.ben ? 'Mesajın' : esc(m.ad) + ' mesajı'} için seçenekler" aria-expanded="${acik}">${ik('nokta')}</button></div>
-    <div class="mesaj-islem" ${acik ? '' : 'hidden'}>${kilitli ? '' : `<button class="metin" data-is="yanitla" data-id="${m.id}" data-film="${id}">Yanıtla</button>`}${
-      silinir ? `<button class="metin sil" data-is="mesaj-sil" data-id="${m.id}" data-film="${id}" data-onay="Silinsin mi?">Sil</button>` : ''}</div>`;
+  return `<div class="satir">${b}<button class="uc-nokta" type="button" data-is="mesaj-sec" data-id="${m.id}" data-film="${id}" aria-label="${m.ben ? 'Mesajın' : esc(m.ad) + ' mesajı'} için seçenekler" aria-expanded="${acik}">${ik('nokta')}</button></div>`;
 }
 
 function mesajlariCiz(id, sonaIn) {
@@ -465,14 +463,86 @@ function mesajlariCiz(id, sonaIn) {
     else if (!s.mesajlar.length) k.innerHTML = `<p class="soluk">İlk mesajı sen yaz. ${sz('Filmi izlemeyenler', 'Kitabı bitirmeyenler')} için spoiler olan mesajını işaretle.</p>`;
     else k.innerHTML = s.mesajlar.map((m, i) => {
       const once = s.mesajlar[i - 1], devam = once && once.ad === m.ad && new Date(m.zaman) - new Date(once.zaman) < 300000;
-      const silinir = m.ben || D.ben.yonetici;
-      return `<div data-m="${m.id}" class="m ${m.ben ? 'ben' : ''} ${devam ? 'devam' : ''}">${m.ben || devam ? '' : kisi(m.ad)}
+      const silinir = silebilir(m);
+      return `<div data-m="${m.id}" class="m ${m.ben ? 'ben' : ''} ${devam ? 'devam' : ''} ${s.menu === m.id ? 'secik' : ''}">${m.ben || devam ? '' : kisi(m.ad)}
         ${devam ? '' : `<small>${m.ben ? '' : `<b>${esc(m.ad)}</b> `}${mesajZamani(m.zaman)}</small>`}
         ${balon(m, id, silinir, s.menu === m.id)}</div>`;
     }).join('');
     if (sonda) k.scrollTop = k.scrollHeight;
   }
+  menuYerlestir();
 }
+
+// Mesaj menüsü: üç noktaya ya da mesaja basılı tutunca mesajın yanında açılır. Listenin dışında durur, yeni mesaj gelince kapanmaz.
+const silebilir = m => m.ben || D.ben.yonetici;
+const menuKutu = Object.assign(document.createElement('div'), { id: 'mesajMenu', popover: 'manual' });
+menuKutu.setAttribute('role', 'group'); menuKutu.setAttribute('aria-label', 'Mesaj seçenekleri');
+let menu = null;   // { film, id }
+const menuSatiri = () => menu && (pencere.open ? pencere : icerik).querySelector(`[data-sohbet="${menu.film}"] [data-m="${menu.id}"]`);
+function menuAc(film, id, klavyeyle) {
+  menuKapat();
+  const s = sohbet(film), m = s.mesajlar?.find(x => x.id === id), kilitli = m?.metin == null;
+  if (!m || kilitli && !silebilir(m)) return false;
+  menu = { film, id }; s.menu = id;
+  const satir = menuSatiri();
+  if (!satir) { menu = null; s.menu = 0; return false; }
+  const is = (ne, simge, ad, ek = '') => `<button type="button" data-is="${ne}" data-id="${id}" data-film="${film}" ${ek}>${ik(simge)}<span>${ad}</span></button>`;
+  menuKutu.innerHTML = (kilitli ? '' : is('yanitla', 'yanit', 'Yanıtla') + is('mesaj-kopya', 'kopya', 'Kopyala')) + (silebilir(m) ? is('mesaj-sil', 'sil', 'Sil', 'class="sil" data-onay="Silinsin mi?"') : '');
+  satir.classList.add('secik'); satir.querySelector('.uc-nokta').setAttribute('aria-expanded', 'true');
+  (pencere.open ? pencere : document.body).append(menuKutu); menuKutu.showPopover();
+  menuYerlestir();
+  if (klavyeyle) menuKutu.querySelector('button').focus();
+  return true;
+}
+function menuKapat(odakla) {
+  if (!menu) return;
+  const satir = menuSatiri(), d = satir?.querySelector('.uc-nokta');
+  sohbet(menu.film).menu = 0; menu = null;
+  satir?.classList.remove('secik'); d?.setAttribute('aria-expanded', 'false');
+  if (menuKutu.matches(':popover-open')) menuKutu.hidePopover();
+  if (odakla) d?.focus();
+}
+// Mesajın altında, yer yoksa üstünde durur; mesaj kaydırılıp gözden kaybolursa ya da silinirse kapanır
+function menuYerlestir() {
+  if (!menu) return;
+  const satir = menuSatiri();
+  if (!satir) return menuKapat();
+  const b = satir.querySelector('.balon').getBoundingClientRect(), l = satir.closest('.mesajlar').getBoundingClientRect(), g = window.visualViewport;
+  const ust = g?.offsetTop || 0, alt = ust + (g?.height || innerHeight), w = menuKutu.offsetWidth, h = menuKutu.offsetHeight;
+  const y0 = Math.max(b.top, l.top), y1 = Math.min(b.bottom, l.bottom);
+  if (y1 - y0 < 8 || y1 < ust || y0 > alt) return menuKapat();
+  const asagi = y1 + 8 + h <= alt - 12 || y0 - 8 - h < ust + 12, ben = satir.classList.contains('ben');
+  menuKutu.style.left = Math.max(12, Math.min(innerWidth - w - 12, ben ? b.right - w : b.left)) + 'px';
+  menuKutu.style.top = Math.max(ust + 12, Math.min(alt - h - 12, asagi ? y1 + 8 : y0 - 8 - h)) + 'px';
+  menuKutu.style.transformOrigin = `${ben ? '85%' : '15%'} ${asagi ? '0%' : '100%'}`;
+}
+// Basılı tutma: parmak kaymadan yarım saniyeye yakın durursa menü açılır, kalkarken gelen dokunma yutulur
+let basili = null, basiliYut = 0;
+const basiliBirak = e => { if (basili && (!e || e.pointerId === basili.id)) { clearTimeout(basili.sure); if (basili.acildi) basiliYut = performance.now() + 120; basili = null; } };
+document.addEventListener('pointerdown', e => {
+  if (menu && !e.target.closest?.('#mesajMenu, .uc-nokta')) menuKapat();
+  const b = e.isPrimary && e.pointerType !== 'mouse' && e.target.closest?.('.m .balon');
+  if (!b) return;
+  const t = basili = { id: e.pointerId, x: e.clientX, y: e.clientY, acildi: false };
+  t.sure = setTimeout(() => {
+    if (basili !== t || !b.isConnected) return;
+    t.acildi = menuAc(b.closest('[data-sohbet]').dataset.sohbet, +b.closest('.m').dataset.m);
+    if (t.acildi) navigator.vibrate?.(10);
+  }, 420);
+});
+document.addEventListener('pointermove', e => { if (basili && e.pointerId === basili.id && !basili.acildi && Math.hypot(e.clientX - basili.x, e.clientY - basili.y) > 9) basiliBirak(); });
+for (const o of ['pointerup', 'pointercancel']) document.addEventListener(o, basiliBirak);
+addEventListener('click', e => { if (performance.now() < basiliYut && e.target.closest?.('.m, #mesajMenu')) { basiliYut = 0; e.preventDefault(); e.stopPropagation(); } }, true);
+// Bilgisayarda sağ tık aynı menüyü açar; seçili yazı varsa tarayıcının kendi menüsü kalır
+document.addEventListener('contextmenu', e => {
+  const b = e.target.closest?.('.m .balon');
+  if (!b || !getSelection().isCollapsed) return;
+  const film = b.closest('[data-sohbet]').dataset.sohbet, id = +b.closest('.m').dataset.m;
+  if (menu?.id === id || menuAc(film, id)) { e.preventDefault(); if (basili) { clearTimeout(basili.sure); basili.acildi = true; } }
+});
+addEventListener('scroll', menuYerlestir, { passive: true, capture: true });
+addEventListener('resize', menuYerlestir); window.visualViewport?.addEventListener('resize', menuYerlestir);
+addEventListener('keydown', e => { if (e.key === 'Escape' && menu) { e.preventDefault(); e.stopPropagation(); menuKapat(true); } }, true);
 
 function mesajAl(id, y, sonaIn) {
   const s = sohbet(id), ilk = !s.mesajlar;
@@ -494,6 +564,7 @@ async function sohbetYenile() {
 }
 
 function sohbetleriKur() {
+  menuYerlestir();   // sohbet sayfadan gittiyse menü de gider
   const k = (pencere.open ? pencere : icerik).querySelector('[data-sohbet]');
   if (!k) return;
   mesajlariCiz(k.dataset.sohbet, true);
@@ -663,7 +734,7 @@ function ucur(kaynak, geri) {
 }
 function pencereKapat() {
   if (pencere.classList.contains('gidiyor')) return;
-  ucusuBitir();
+  menuKapat(); ucusuBitir();
   let bitis = ucur(donusAfisi, true);
   if (!bitis && !azHareket() && pencere.animate) {   // afişten açılmadıysa geldiği gibi aşağı iner
     const zaman = { duration: 200, easing: 'cubic-bezier(.4, 0, 1, 1)', fill: 'both' };
@@ -680,6 +751,7 @@ function pencereKapat() {
 function pencereAc(html) {
   const kaynak = pencere.open ? null : kaynakAfis;
   ucusuBitir();
+  menuKapat();
   if (pencere.contains($('#bildirim'))) document.body.append($('#bildirim'));
   if (!pencere.open) donusAfisi = kaynak;
   pencere.classList.toggle('afisten', !!kaynak);
@@ -690,6 +762,7 @@ function pencereAc(html) {
     if (!kaynak && !azHareket()) pencere.animate?.([{ transform: 'translateY(48px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2, .8, .2, 1)' });
   }
   pencere.scrollTop = 0;
+  for (const a of pencere.querySelectorAll('textarea')) alaniUydur(a);
   sohbetleriKur(); fotolariGetir(); kapaklariBul();
   if (!kaynak) return;
   // Büyük afiş inene kadar listedeki küçüğü altında durur
@@ -721,6 +794,14 @@ function detayAc(id) {
   if (k.film.yazar && !ozetTamam(k.film)) eksikBul(k.imdb, k.film).then(({ o }) => { if (pencere.open && pencere.querySelector(`.d[data-id="${id}"]`)) ozetGoster(o); });
 }
 
+// Yazdıkça uzayan alan; sınıra yaklaşınca altında kalan harf sayısı belirir
+const uzunAlan = (id, sinir, deger) => `<textarea id="${id}" maxlength="${sinir}" aria-describedby="${id}Kalan">${esc(deger)}</textarea><p class="kalan" id="${id}Kalan" hidden></p>`;
+function alaniUydur(a) {
+  a.style.height = 'auto'; a.style.height = a.scrollHeight + 'px';
+  const kalan = a.maxLength - a.value.length, k = document.getElementById(a.id + 'Kalan');
+  k.hidden = kalan > Math.min(100, a.maxLength / 4); k.textContent = kalan > 0 ? `${kalan} harf kaldı` : 'Sınıra geldin'; k.classList.toggle('dolu', kalan < 1);
+}
+
 function puanAc(id) {
   const k = kayitBul(id); if (!k) return;
   const p = k.benim?.puan || 0;
@@ -729,7 +810,7 @@ function puanAc(id) {
       <fieldset class="puan-sec" style="margin-top:18px"><legend>10 üzerinden puanın</legend><div>${Array.from({ length: 10 }, (_, i) =>
         `<button type="button" class="koltuk ${i < p ? 'dolu' : ''}" data-is="koltuk" data-n="${i + 1}" aria-pressed="${i + 1 === p}">${i + 1}</button>`).join('')}</div></fieldset>
       <label for="yorum">Yorumun <small>(isteğe bağlı, yalnızca puan verenler görür)</small></label>
-      <textarea id="yorum" maxlength="1000">${esc(k.benim?.yorum)}</textarea>
+      ${uzunAlan('yorum', 1000, k.benim?.yorum)}
       <div class="dugmeler"><button class="d" ${p ? '' : 'disabled'}>Puanı kaydet</button></div></form>`);
 }
 
@@ -759,7 +840,7 @@ async function onerAc(id) {
     : dolu ? uyari('Öneri hakkın dolu', 'Bu filmi önermek için önce adaylardaki bir önerini geri çek.') + '<div class="dugmeler"><a class="d" href="#adaylar">Adaylara git</a></div>'
     : `<form data-form="oner">
         <label for="trAd">Türkçe adı <small>(isteğe bağlı)</small></label><input id="trAd" maxlength="200" autocomplete="off">
-        <label for="neden">Neden bu film? <small>(isteğe bağlı)</small></label><textarea id="neden" maxlength="280"></textarea>
+        <label for="neden">Neden bu film? <small>(isteğe bağlı)</small></label>${uzunAlan('neden', 280)}
         <div class="dugmeler"><button class="d">Bu filmi öner</button></div></form>`}`);
 }
 
@@ -780,7 +861,7 @@ async function kitapOnerAc(k) {
       : v ? uyari('Bu kitap önerilemez', 'Kulüp bu kitabı daha önce seçti.')
       : dolu ? uyari('Öneri hakkın dolu', 'Bu kitabı önermek için önce adaylardaki bir önerini geri çek.') + '<div class="dugmeler"><a class="d" href="#adaylar">Adaylara git</a></div>'
       : `<form data-form="oner">${elle || !k.yazar ? alanlar : ''}
-          <label for="neden">Neden bu kitap? <small>(isteğe bağlı)</small></label><textarea id="neden" maxlength="280"></textarea>
+          <label for="neden">Neden bu kitap? <small>(isteğe bağlı)</small></label>${uzunAlan('neden', 280)}
           ${elle || !k.yazar ? '' : `${acilir('Bilgi ya da kapak yanlışsa düzelt', alanlar, 'duzelt')}`}
           <div class="dugmeler"><button class="d">Bu kitabı öner</button></div></form>`}`);
   };
@@ -828,7 +909,7 @@ function bolumSec(id) {
     if (!b) return;
     const ust = b.top - p.top - 66, fark = ust < 0 ? ust : Math.min(b.bottom - p.bottom + 14, ust);   // 66: kapat düğmesinin altı
     if (ust < 0 || fark > 0) pencere.scrollBy({ top: fark, behavior: azHareket() ? 'auto' : 'smooth' });
-  }, azHareket() ? 0 : 320);
+  }, azHareket() ? 0 : 380);
 }
 
 // istenen verilmezse: yeniden çizimde açık bölüm açık kalır, ilk açılışta yalnızca bildirimi kapalı olana Bildirimler açık gelir
@@ -1253,19 +1334,16 @@ const ISLER = {
     const y = pencere.scrollTop; profilAc(); pencere.scrollTop = y;
     bildir({ yonetici_yap: 'Yönetici yapıldı.', yonetici_al: 'Yöneticiliği kaldırıldı.', pin_sifirla: 'PIN sıfırlandı. İlk girişte yazacağı PIN yenisi olacak.', uye_cikar: 'Üye çıkarıldı.', davet_yenile: 'Davet kodu yenilendi.' }[i]);
   })),
-  'mesaj-sec'(d) {
-    const s = sohbet(d.dataset.film), kutu = d.closest('.mesajlar'), n = +d.dataset.id;
-    s.menu = s.menu === n ? 0 : n;
-    for (const m of kutu.querySelectorAll('.m')) {
-      const ac = +m.dataset.m === s.menu, i = m.querySelector('.mesaj-islem');
-      if (i) { i.hidden = !ac; m.querySelector('.uc-nokta').setAttribute('aria-expanded', ac); if (ac) i.scrollIntoView({ block: 'nearest' }); }
-    }
-  },
+  'mesaj-sec'(d, e) { const n = +d.dataset.id; if (menu?.id === n) menuKapat(); else menuAc(d.dataset.film, n, e.detail === 0); },
   yanitla(d) {
-    const s = sohbet(d.dataset.film), m = s.mesajlar.find(x => x.id === +d.dataset.id);
-    if (!m) return;
-    s.menu = 0; mesajlariCiz(d.dataset.film);
-    yanitSec(d.dataset.film, { id: m.id, ad: m.ben ? 'Sen' : m.ad, metin: m.metin });
+    const m = sohbet(d.dataset.film).mesajlar.find(x => x.id === +d.dataset.id);
+    menuKapat();
+    if (m) yanitSec(d.dataset.film, { id: m.id, ad: m.ben ? 'Sen' : m.ad, metin: m.metin });
+  },
+  async 'mesaj-kopya'(d) {
+    const m = sohbet(d.dataset.film).mesajlar.find(x => x.id === +d.dataset.id);
+    menuKapat();
+    try { await navigator.clipboard.writeText(m.metin); bildir('Mesaj kopyalandı.'); } catch { bildir('Mesaj kopyalanamadı.'); }
   },
   'yanit-iptal': d => yanitSec(d.dataset.film, null),
   'mesaja-git'(d) {
@@ -1301,9 +1379,9 @@ const ISLER = {
 // Geri alınamayan işler ikinci dokunuş ister.
 function onayla(d, soru, is) {
   if (d.dataset.emin) return is();
-  const eski = d.textContent;
-  d.dataset.emin = '1'; d.textContent = soru;
-  setTimeout(() => { if (d.isConnected && !d.disabled) { delete d.dataset.emin; d.textContent = eski; } }, 4000);
+  const y = d.querySelector('span') || d, eski = y.innerHTML;
+  d.dataset.emin = '1'; y.textContent = soru;
+  setTimeout(() => { if (d.isConnected && !d.disabled) { delete d.dataset.emin; y.innerHTML = eski; } }, 4000);
 }
 
 const FORMLAR = {
@@ -1354,7 +1432,7 @@ const FORMLAR = {
 document.addEventListener('click', e => {
   if (e.target === pencere) return pencereKapat();
   const d = e.target.closest('[data-is]');
-  if (d) ISLER[d.dataset.is]?.(d);
+  if (d) ISLER[d.dataset.is]?.(d, e);
 });
 document.addEventListener('submit', e => {
   e.preventDefault();
@@ -1363,6 +1441,7 @@ document.addEventListener('submit', e => {
 document.addEventListener('input', e => {
   if (e.target.id === 'aDonem') for (const x of pencere.querySelectorAll('[data-elle]')) x.hidden = (x.dataset.elle === '1') !== (e.target.value === 'elle');
   if (e.target.id === 'ara') ara(e.target.value);
+  if (e.target.matches('textarea')) alaniUydur(e.target);
   e.target.closest('.arama')?.classList.toggle('dolu', !!e.target.value.trim());   // temizle ya da gönder düğmesi yazınca ayrılır
   if (e.target.dataset.mesaj) sohbet(e.target.dataset.mesaj).taslak = e.target.value;
 });
@@ -1371,7 +1450,7 @@ let yaziyordu = null;
 document.addEventListener('pointerdown', e => { yaziyordu = document.activeElement?.matches('.mesaj') ? document.activeElement : null; if (e.target.closest('.gonder, .spoiler-d, .yanit-iptal, .arama-sil')) e.preventDefault(); });
 document.addEventListener('mousedown', e => { if (e.target.closest('.gonder, .spoiler-d, .yanit-iptal, .arama-sil')) e.preventDefault(); });
 document.addEventListener('focusout', () => setTimeout(() => { if (cizimBekliyor && !document.activeElement?.dataset.mesaj) ciz(); }, 400));
-pencere.addEventListener('cancel', e => { if (e.cancelable && !azHareket()) { e.preventDefault(); pencereKapat(); } });   // Esc ve geri hareketi
+pencere.addEventListener('cancel', e => { if (menu && e.cancelable) { e.preventDefault(); return menuKapat(true); } if (e.cancelable && !azHareket()) { e.preventDefault(); pencereKapat(); } });   // Esc ve geri hareketi
 pencere.addEventListener('close', () => { ucusuBitir(); donusAfisi = null; if (D) sohbetleriKur(); });
 document.addEventListener('change', async e => {
   if (e.target.id === 'kFoto') {
