@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20270101173847';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20270101180454';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -422,7 +422,7 @@ function sohbetKutusu(id, sinif) {
     <form class="${sinif} yazma" data-form="mesaj" data-id="${id}">
       <div class="yanit-cubugu" ${s.yanit ? '' : 'hidden'}>${yanitCubugu(s, id)}</div>
       <div class="arama ${s.taslak ? 'dolu' : ''}"><div class="kart arama-kutu"><input class="mesaj" data-mesaj="${id}" maxlength="500" autocomplete="off" enterkeyhint="send" placeholder="Mesaj yaz" aria-label="Mesaj" value="${esc(s.taslak)}"></div>
-        <button class="yuvarlak gonder ayrilan" aria-label="Gönder">${ik('gonder')}</button></div>
+        <button class="yuvarlak gonder ayrilan" aria-label="Gönder">${ik('gonder')}</button></div><p class="kalan" hidden></p>
       <label class="secim spoiler-d"><input type="checkbox" role="switch" data-spoiler="${id}" ${s.spoiler ? 'checked' : ''}><span>Spoiler içeriyor</span></label></form></section>`;
 }
 
@@ -452,7 +452,7 @@ function balon(m, id, silinir, acik) {
     ? `<p class="balon silik"><span class="gizli" aria-hidden="true">Bu ${sz('filmin', 'kitabın')} sonunda olanlar</span><span class="not">Spoiler, puan verince açılır</span></p>`
     : `<div class="balon">${alt}${esc(m.metin)}${m.spoiler ? ' <span class="etiket">Spoiler</span>' : ''}</div>`;
   if (kilitli && !silinir) return `<div class="satir">${b}</div>`;   // okuyamadığı mesaja yanıt veremez
-  return `<div class="satir">${b}<button class="uc-nokta" type="button" data-is="mesaj-sec" data-id="${m.id}" data-film="${id}" aria-label="${m.ben ? 'Mesajın' : esc(m.ad) + ' mesajı'} için seçenekler" aria-expanded="${acik}">${ik('nokta')}</button></div>`;
+  return `<div class="satir">${b}<button class="uc-nokta" type="button" data-is="menu" data-menu="mesaj" data-id="${m.id}" data-film="${id}" aria-label="${m.ben ? 'Mesajın' : esc(m.ad) + ' mesajı'} için seçenekler" aria-expanded="${acik}">${ik('nokta')}</button></div>`;
 }
 
 function mesajlariCiz(id, sonaIn) {
@@ -473,72 +473,93 @@ function mesajlariCiz(id, sonaIn) {
   menuYerlestir();
 }
 
-// Mesaj menüsü: üç noktaya ya da mesaja basılı tutunca mesajın yanında açılır. Listenin dışında durur, yeni mesaj gelince kapanmaz.
+// Üç nokta menüsü (mesajlar ve üyeler): üç noktaya dokununca ya da satıra basılı tutunca satırın yanında açılır. Listenin dışında durur, liste yenilenince kapanmaz.
 const silebilir = m => m.ben || D.ben.yonetici;
-const menuKutu = Object.assign(document.createElement('div'), { id: 'mesajMenu', popover: 'manual' });
-menuKutu.setAttribute('role', 'group'); menuKutu.setAttribute('aria-label', 'Mesaj seçenekleri');
-let menu = null;   // { film, id }
-const menuSatiri = () => menu && (pencere.open ? pencere : icerik).querySelector(`[data-sohbet="${menu.film}"] [data-m="${menu.id}"]`);
-function menuAc(film, id, klavyeyle) {
+const menuKutu = Object.assign(document.createElement('div'), { id: 'menu', popover: 'manual' });
+menuKutu.setAttribute('role', 'group');
+let menu = null;   // { anahtar, bul, hiza, sinir, sag, kapaninca }
+const menuIs = (ne, simge, ad, veri, sil) => `<button type="button" data-is="${ne}" ${Object.entries(veri).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ')} ${sil ? 'class="sil"' : ''}>${ik(simge)}<span>${ad}</span></button>`;
+const MENULER = {
+  mesaj({ film, id }) {
+    const s = sohbet(film), m = s.mesajlar?.find(x => x.id === +id), veri = { film, id };
+    if (!m) return;
+    s.menu = m.id;
+    return {
+      ad: 'Mesaj seçenekleri', sag: m.ben, hiza: '.balon', sinir: '.mesajlar', kapaninca: () => { s.menu = 0; },
+      bul: () => (pencere.open ? pencere : icerik).querySelector(`[data-sohbet="${film}"] [data-m="${id}"]`),
+      ic: (m.metin == null ? '' : menuIs('yanitla', 'yanit', 'Yanıtla', veri) + menuIs('mesaj-kopya', 'kopya', 'Kopyala', veri)) + (silebilir(m) ? menuIs('mesaj-sil', 'sil', 'Sil', { ...veri, onay: 'Silinsin mi?' }, 1) : '')
+    };
+  },
+  uye({ id }) {
+    const u = D.uyeler.find(x => x.id === id);
+    if (!u) return;
+    const is = (islem, simge, ad, onay, sil) => menuIs('yonet', simge, ad, { islem, uye: id, onay }, sil);
+    return {
+      ad: `${u.ad} için seçenekler`, sag: true, hiza: '.uc-nokta', sinir: 'dialog', bul: () => pencere.querySelector(`[data-uye-satir="${id}"]`),
+      ic: (u.yonetici ? is('yonetici_al', 'kalkan', 'Yöneticiliği kaldır', 'Kaldırılsın mı?') : is('yonetici_yap', 'kalkan', 'Yönetici yap', 'Yönetici olsun mu?'))
+        + is('pin_sifirla', 'anahtar', 'PIN sıfırla', 'PIN sıfırlansın mı?') + is('uye_cikar', 'cikar', 'Kulüpten çıkar', 'Üye çıksın mı?', 1)
+    };
+  }
+};
+const menuAnahtari = d => `${d.dataset.menu} ${d.dataset.id}`;
+function menuAc(dugme, klavyeyle) {
   menuKapat();
-  const s = sohbet(film), m = s.mesajlar?.find(x => x.id === id), kilitli = m?.metin == null;
-  if (!m || kilitli && !silebilir(m)) return false;
-  menu = { film, id }; s.menu = id;
-  const satir = menuSatiri();
-  if (!satir) { menu = null; s.menu = 0; return false; }
-  const is = (ne, simge, ad, ek = '') => `<button type="button" data-is="${ne}" data-id="${id}" data-film="${film}" ${ek}>${ik(simge)}<span>${ad}</span></button>`;
-  menuKutu.innerHTML = (kilitli ? '' : is('yanitla', 'yanit', 'Yanıtla') + is('mesaj-kopya', 'kopya', 'Kopyala')) + (silebilir(m) ? is('mesaj-sil', 'sil', 'Sil', 'class="sil" data-onay="Silinsin mi?"') : '');
+  const y = MENULER[dugme.dataset.menu]({ ...dugme.dataset }), satir = y?.bul();
+  if (!satir || !y.ic) { y?.kapaninca?.(); return false; }
+  menu = { ...y, anahtar: menuAnahtari(dugme) };
+  menuKutu.innerHTML = y.ic; menuKutu.setAttribute('aria-label', y.ad); menuKutu.style.width = '';
   satir.classList.add('secik'); satir.querySelector('.uc-nokta').setAttribute('aria-expanded', 'true');
   (pencere.open ? pencere : document.body).append(menuKutu); menuKutu.showPopover();
+  menuKutu.style.width = menuKutu.offsetWidth + 1 + 'px';   // “Silinsin mi?” yazınca genişliği oynamasın
   menuYerlestir();
   if (klavyeyle) menuKutu.querySelector('button').focus();
   return true;
 }
 function menuKapat(odakla) {
   if (!menu) return;
-  const satir = menuSatiri(), d = satir?.querySelector('.uc-nokta');
-  sohbet(menu.film).menu = 0; menu = null;
+  const satir = menu.bul(), d = satir?.querySelector('.uc-nokta');
+  menu.kapaninca?.(); menu = null;
   satir?.classList.remove('secik'); d?.setAttribute('aria-expanded', 'false');
   if (menuKutu.matches(':popover-open')) menuKutu.hidePopover();
   if (odakla) d?.focus();
 }
-// Mesajın altında, yer yoksa üstünde durur; mesaj kaydırılıp gözden kaybolursa ya da silinirse kapanır
+// Satırın altında, yer yoksa üstünde durur; satır kaydırılıp gözden kaybolursa ya da silinirse kapanır
 function menuYerlestir() {
   if (!menu) return;
-  const satir = menuSatiri();
+  const satir = menu.bul();
   if (!satir) return menuKapat();
-  const b = satir.querySelector('.balon').getBoundingClientRect(), l = satir.closest('.mesajlar').getBoundingClientRect(), g = window.visualViewport;
+  const b = satir.querySelector(menu.hiza).getBoundingClientRect(), l = satir.closest(menu.sinir).getBoundingClientRect(), g = window.visualViewport;
   const ust = g?.offsetTop || 0, alt = ust + (g?.height || innerHeight), w = menuKutu.offsetWidth, h = menuKutu.offsetHeight;
   const y0 = Math.max(b.top, l.top), y1 = Math.min(b.bottom, l.bottom);
   if (y1 - y0 < 8 || y1 < ust || y0 > alt) return menuKapat();
-  const asagi = y1 + 8 + h <= alt - 12 || y0 - 8 - h < ust + 12, ben = satir.classList.contains('ben');
-  menuKutu.style.left = Math.max(12, Math.min(innerWidth - w - 12, ben ? b.right - w : b.left)) + 'px';
+  const asagi = y1 + 8 + h <= alt - 12 || y0 - 8 - h < ust + 12;
+  menuKutu.style.left = Math.max(12, Math.min(innerWidth - w - 12, menu.sag ? b.right - w : b.left)) + 'px';
   menuKutu.style.top = Math.max(ust + 12, Math.min(alt - h - 12, asagi ? y1 + 8 : y0 - 8 - h)) + 'px';
-  menuKutu.style.transformOrigin = `${ben ? '85%' : '15%'} ${asagi ? '0%' : '100%'}`;
+  menuKutu.style.transformOrigin = `${menu.sag ? '85%' : '15%'} ${asagi ? '0%' : '100%'}`;
 }
 // Basılı tutma: parmak kaymadan yarım saniyeye yakın durursa menü açılır, kalkarken gelen dokunma yutulur
 let basili = null, basiliYut = 0;
+const basilanSatir = e => e.closest?.('.uc-nokta') ? null : e.closest?.('.m .balon, .uyeler li')?.closest('.m, li').querySelector('.uc-nokta');   // satırın üç noktası
 const basiliBirak = e => { if (basili && (!e || e.pointerId === basili.id)) { clearTimeout(basili.sure); if (basili.acildi) basiliYut = performance.now() + 120; basili = null; } };
 document.addEventListener('pointerdown', e => {
-  if (menu && !e.target.closest?.('#mesajMenu, .uc-nokta')) menuKapat();
-  const b = e.isPrimary && e.pointerType !== 'mouse' && e.target.closest?.('.m .balon');
+  if (menu && !e.target.closest?.('#menu, .uc-nokta')) menuKapat();
+  const b = e.isPrimary && e.pointerType !== 'mouse' && basilanSatir(e.target);
   if (!b) return;
   const t = basili = { id: e.pointerId, x: e.clientX, y: e.clientY, acildi: false };
   t.sure = setTimeout(() => {
     if (basili !== t || !b.isConnected) return;
-    t.acildi = menuAc(b.closest('[data-sohbet]').dataset.sohbet, +b.closest('.m').dataset.m);
+    t.acildi = menuAc(b);
     if (t.acildi) navigator.vibrate?.(10);
   }, 420);
 });
 document.addEventListener('pointermove', e => { if (basili && e.pointerId === basili.id && !basili.acildi && Math.hypot(e.clientX - basili.x, e.clientY - basili.y) > 9) basiliBirak(); });
 for (const o of ['pointerup', 'pointercancel']) document.addEventListener(o, basiliBirak);
-addEventListener('click', e => { if (performance.now() < basiliYut && e.target.closest?.('.m, #mesajMenu')) { basiliYut = 0; e.preventDefault(); e.stopPropagation(); } }, true);
+addEventListener('click', e => { if (performance.now() < basiliYut && e.target.closest?.('.m, .uyeler, #menu')) { basiliYut = 0; e.preventDefault(); e.stopPropagation(); } }, true);
 // Bilgisayarda sağ tık aynı menüyü açar; seçili yazı varsa tarayıcının kendi menüsü kalır
 document.addEventListener('contextmenu', e => {
-  const b = e.target.closest?.('.m .balon');
+  const b = basilanSatir(e.target);
   if (!b || !getSelection().isCollapsed) return;
-  const film = b.closest('[data-sohbet]').dataset.sohbet, id = +b.closest('.m').dataset.m;
-  if (menu?.id === id || menuAc(film, id)) { e.preventDefault(); if (basili) { clearTimeout(basili.sure); basili.acildi = true; } }
+  if (menu?.anahtar === menuAnahtari(b) || menuAc(b)) { e.preventDefault(); if (basili) { clearTimeout(basili.sure); basili.acildi = true; } }
 });
 addEventListener('scroll', menuYerlestir, { passive: true, capture: true });
 addEventListener('resize', menuYerlestir); window.visualViewport?.addEventListener('resize', menuYerlestir);
@@ -798,7 +819,10 @@ function detayAc(id) {
 const uzunAlan = (id, sinir, deger) => `<textarea id="${id}" maxlength="${sinir}" aria-describedby="${id}Kalan">${esc(deger)}</textarea><p class="kalan" id="${id}Kalan" hidden></p>`;
 function alaniUydur(a) {
   a.style.height = 'auto'; a.style.height = a.scrollHeight + 'px';
-  const kalan = a.maxLength - a.value.length, k = document.getElementById(a.id + 'Kalan');
+  kalanYaz(a, document.getElementById(a.id + 'Kalan'));
+}
+function kalanYaz(a, k) {
+  const kalan = a.maxLength - a.value.length;
   k.hidden = kalan > Math.min(100, a.maxLength / 4); k.textContent = kalan > 0 ? `${kalan} harf kaldı` : 'Sınıra geldin'; k.classList.toggle('dolu', kalan < 1);
 }
 
@@ -926,10 +950,8 @@ function profilAc(istenen) {
     <div class="secimler"><label class="secim"><span>Hareketler<small>${telefonAz.matches ? 'Cihazının “Hareketi azalt” ayarı açık. Bu düğmeyle yalnızca burada açabilirsin.' : 'Kapatırsan cam geçişleri ve pencere hareketleri durur'}</small></span><input type="checkbox" role="switch" id="hareket" ${azHareket() ? '' : 'checked'}></label></div>`)}
     ${bolum('uyeler', 'Üyeler', `${D.uyeler.length} kişi`, `<ul class="uyeler">${D.uyeler.map(u => {
       const kurucu = u.id === D.uyeler.find(x => x.yonetici)?.id, islem = y && u.id !== D.ben.id && !kurucu;
-      const d = (i, ad, onay, sil) => `<button class="metin ${sil ? 'sil' : ''}" data-is="yonet" data-islem="${i}" data-uye="${u.id}" data-onay="${onay}">${ad}</button>`;
-      return `<li>${kisi(u.ad)}<span>${esc(u.ad)}${u.id === D.ben.id ? ' (sen)' : ''}${u.yonetici ? `<br><span class="soluk kucuk-yazi">${kurucu ? 'Kurucu yönetici' : 'Yönetici'}</span>` : ''}</span>${
-        islem ? `<button class="uc-nokta" type="button" data-is="uye-sec" aria-label="${esc(u.ad)} için seçenekler" aria-expanded="false">${ik('nokta')}</button>
-        <div class="islemler" hidden>${u.yonetici ? d('yonetici_al', 'Yöneticiliği kaldır', 'Kaldırılsın mı?') : d('yonetici_yap', 'Yönetici yap', 'Yönetici olsun mu?')}${d('pin_sifirla', 'PIN sıfırla', 'PIN sıfırlansın mı?')}${d('uye_cikar', 'Çıkar', 'Üye çıksın mı?', 1)}</div>` : ''}</li>`;
+      return `<li data-uye-satir="${u.id}">${kisi(u.ad)}<span>${esc(u.ad)}${u.id === D.ben.id ? ' (sen)' : ''}${u.yonetici ? `<br><span class="soluk kucuk-yazi">${kurucu ? 'Kurucu yönetici' : 'Yönetici'}</span>` : ''}</span>${
+        islem ? `<button class="uc-nokta" type="button" data-is="menu" data-menu="uye" data-id="${u.id}" aria-label="${esc(u.ad)} için seçenekler" aria-expanded="false">${ik('nokta')}</button>` : ''}</li>`;
     }).join('')}</ul>`)}
     ${bolum('kurallar', 'Oylama ve kurallar', D.kapanis ? kapanisYazi().replace(/'.*/, '').replace(/^./, c => c.toLocaleUpperCase('tr')) : 'Tarih seçilmedi', `<p class="soluk">${k.donem === 'elle' ? `${D.kapanis ? `Bu oylama ${kapanisYazi()} biter. ` : ''}Her oylamanın biteceği tarihi yönetici seçer.`
       : `Oylama ${{ hafta: `her ${GUNLER[k.gun]}`, ay: `her ayın son ${GUN_IYELIK[k.gun]}` }[k.donem] || `iki haftada bir, ${GUNLER[k.gun]}`} ${saatYaz(k.saat)}'${SAAT_EKI[k.saat]} biter.`} Herkesin ${k.oySiniri} oyu ve aynı anda ${k.oneriSiniri} önerisi olabilir. Eşitlikte, ${sz('filmi', 'kitabı')} en uzun süredir seçilmeyen üyenin önerisi kazanır. ${k.bekleme} oylamada seçilmeyen ${sz('film', 'kitap')} listeden düşer.</p>`)}
@@ -1334,7 +1356,7 @@ const ISLER = {
     const y = pencere.scrollTop; profilAc(); pencere.scrollTop = y;
     bildir({ yonetici_yap: 'Yönetici yapıldı.', yonetici_al: 'Yöneticiliği kaldırıldı.', pin_sifirla: 'PIN sıfırlandı. İlk girişte yazacağı PIN yenisi olacak.', uye_cikar: 'Üye çıkarıldı.', davet_yenile: 'Davet kodu yenilendi.' }[i]);
   })),
-  'mesaj-sec'(d, e) { const n = +d.dataset.id; if (menu?.id === n) menuKapat(); else menuAc(d.dataset.film, n, e.detail === 0); },
+  menu(d, e) { if (menu?.anahtar === menuAnahtari(d)) menuKapat(); else menuAc(d, e.detail === 0); },
   yanitla(d) {
     const m = sohbet(d.dataset.film).mesajlar.find(x => x.id === +d.dataset.id);
     menuKapat();
@@ -1351,11 +1373,6 @@ const ISLER = {
     if (!h) return bildir('Bu mesaj artık listede yok.');
     h.scrollIntoView({ block: 'center', behavior: azHareket() ? 'auto' : 'smooth' });
     h.classList.remove('vurgu'); void h.offsetWidth; h.classList.add('vurgu');
-  },
-  'uye-sec'(d) {
-    const i = d.parentElement.querySelector('.islemler'), ac = i.hidden;
-    for (const x of pencere.querySelectorAll('.islemler')) { x.hidden = true; x.parentElement.querySelector('.uc-nokta').setAttribute('aria-expanded', 'false'); }
-    i.hidden = !ac; d.setAttribute('aria-expanded', ac);
   },
   'mesaj-sil': d => onayla(d, d.dataset.onay, () => dugmeyle(d, async () => mesajAl(d.dataset.film, await cagir('fk_mesaj_sil', { p_token: token, p_mesaj: +d.dataset.id })))),
   'bildirim-ac': d => dugmeyle(d, async () => { if (!await bildirimAc()) return ciz(); ciz(); if (pencere.open) profilAc(); bildir('Bildirimler açıldı.'); }),
@@ -1391,7 +1408,7 @@ const FORMLAR = {
     const y = await cagir('fk_mesaj_yaz', { p_token: token, p_oneri: id, p_metin: metin, p_spoiler: s.spoiler, p_yanit: s.yanit?.id ?? null });
     yanitSec(id, null);
     // İstek sürerken yazılmaya başlanan yeni mesaj silinmesin
-    if (g.value.trim() === metin) { g.value = ''; s.taslak = ''; g.closest('.arama').classList.remove('dolu'); }
+    if (g.value.trim() === metin) { g.value = ''; s.taslak = ''; g.closest('.arama').classList.remove('dolu'); kalanYaz(g, f.querySelector('.kalan')); }
     s.spoiler = false; f.querySelector('[data-spoiler]').checked = false;
     mesajAl(id, y, true);
   },
@@ -1443,7 +1460,7 @@ document.addEventListener('input', e => {
   if (e.target.id === 'ara') ara(e.target.value);
   if (e.target.matches('textarea')) alaniUydur(e.target);
   e.target.closest('.arama')?.classList.toggle('dolu', !!e.target.value.trim());   // temizle ya da gönder düğmesi yazınca ayrılır
-  if (e.target.dataset.mesaj) sohbet(e.target.dataset.mesaj).taslak = e.target.value;
+  if (e.target.dataset.mesaj) { sohbet(e.target.dataset.mesaj).taslak = e.target.value; kalanYaz(e.target, e.target.form.querySelector('.kalan')); }
 });
 // Gönder'e dokununca klavye açık kalsın
 let yaziyordu = null;
