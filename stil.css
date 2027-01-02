@@ -125,9 +125,9 @@ textarea { min-height: 96px; max-height: 42dvh; padding-block: 14px; border-radi
 .kalan { margin: 6px 20px 0; text-align: end; font-size: 14px; color: var(--soluk); font-variant-numeric: tabular-nums; }
 .kalan.dolu { color: var(--tehlike); font-weight: 600; }
 .secici { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-right: 22px; text-align: start; }
-.secici span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.secici::after { content: ""; flex: none; width: 8px; height: 8px; margin-top: -4px; border: solid var(--soluk); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); transition: transform .3s cubic-bezier(.3, 1.3, .4, 1); }
-.secici[aria-expanded=true]::after { transform: translateY(4px) rotate(225deg); }
+:is(.secici, .damla-yazi) span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.secici, .damla-yazi)::after { content: ""; flex: none; width: 8px; height: 8px; margin-top: -4px; border: solid var(--soluk); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); transition: transform .3s cubic-bezier(.3, 1.3, .4, 1); }
+:is(.secici[aria-expanded=true], .damla-yazi.acik)::after { transform: translateY(4px) rotate(225deg); }
 input[type=date] { appearance: none; min-width: 0; text-align: start; }
 input[type=date]::-webkit-date-and-time-value { text-align: start; }
 .sayac { display: flex; align-items: center; margin-top: 6px; padding: 3px; border-radius: 999px; background: var(--alan-zemin); box-shadow: inset 0 0 0 1.5px var(--alan-cizgi), var(--alan-ic); }
@@ -266,10 +266,18 @@ input[type=date]::-webkit-date-and-time-value { text-align: start; }
   box-shadow: inset 0 0 0 1px var(--kenar-ince), inset 0 1.5px 1px -.5px var(--kenar), 0 0 0 .5px var(--alan-kenar), 0 18px 40px -12px light-dark(rgb(70 35 15 / .5), rgb(0 0 0 / .8)); }
 #menu { position: fixed; inset: auto; margin: 0; padding: 0; border: 0; overflow: hidden; border-radius: 24px; }
 .menu-ic { position: absolute; width: max-content; min-width: 176px; max-width: calc(100vw - 24px); padding: 6px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+/* Açılır liste: cam, kutuyu da içine alan tek bir şekil olarak çizilir. bkz. damlaCizici() */
+#menu[role=listbox] { overflow: visible; border-radius: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; pointer-events: none; }
+#menu[role=listbox] .menu-ic { pointer-events: auto; border-radius: 24px; }
+#menu svg:has(.damla) { position: absolute; left: 0; top: 0; overflow: visible; --cikis: 0; filter: drop-shadow(0 calc(var(--cikis) * 12px) calc(var(--cikis) * 14px) light-dark(rgb(70 35 15 / .3), rgb(0 0 0 / .6))); }
+.damla { fill: light-dark(#fffdfb, #2a1e17); stroke: var(--alan-cizgi); stroke-width: 1.5; stroke-linejoin: round; }
+.damla-yazi { position: absolute; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 22px 10px 20px; font-size: 17px; }
+.eridi { opacity: 0 !important; }
 #menu[role=listbox] button { justify-content: space-between; padding: 0 12px 0 16px; font-weight: 450; }
 #menu[role=listbox] .ik { width: 20px; height: 20px; visibility: hidden; }
 #menu button[aria-selected=true] { font-weight: 650; }
 #menu [aria-selected=true] .ik { visibility: visible; }
+.menu-ic.uzun { -webkit-mask: linear-gradient(transparent 2px, #000 20px calc(100% - 20px), transparent calc(100% - 2px)); mask: linear-gradient(transparent 2px, #000 20px calc(100% - 20px), transparent calc(100% - 2px)); }
 #menu button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px; padding: 0 18px 0 14px; border-radius: 18px; font-weight: 550; text-align: start; }
 #menu button + button { margin-top: 1px; }
 #menu button:active, [data-klavye] #menu button:focus { background: var(--oyuk-2); }

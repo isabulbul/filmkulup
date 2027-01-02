@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20270102113329';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20270102120532';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -477,7 +477,7 @@ function mesajlariCiz(id, sonaIn) {
 // Sayfanın üstünde ayrı durur, altındaki liste yenilenince kapanmaz.
 const silebilir = m => m.ben || D.ben.yonetici;
 const menuKutu = Object.assign(document.createElement('div'), { id: 'menu', popover: 'manual' });
-let menu = null, menuCanli = [];   // menu: { anahtar, bul, hiza, sinir, sag, kapaninca, rol, tavan }; menuCanli: süren açılma ya da kapanma
+let menu = null, acilan = null;   // menu: { anahtar, bul, hiza, sinir, sag, kapaninca, rol, tavan }; acilan: ekrandaki cam, kapanırken de sürer
 const menuIs = (ne, simge, ad, veri, sil) => `<button type="button" data-is="${ne}" ${Object.entries(veri).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ')} ${sil ? 'class="sil"' : ''}>${ik(simge)}<span>${ad}</span></button>`;
 const MENULER = {
   mesaj({ film, id }) {
@@ -513,64 +513,206 @@ const secici = (id, ad, secenekler, deger) => `<label id="${id}L">${ad}</label><
   <select id="${id}" hidden>${secenekler.map(([v, y]) => `<option value="${v}" ${v === deger ? 'selected' : ''}>${esc(y)}</option>`).join('')}</select></div>`;
 const menuAnahtari = d => `${d.dataset.menu} ${d.dataset.id}`;
 const menuDugmesi = m => m.bul()?.querySelector('[data-menu]');
-function menuAc(dugme, klavyeyle, kaynak = dugme) {
+function menuAc(dugme, klavyeyle, nokta) {
   menuKapat(); menuBitir();
   const y = MENULER[dugme.dataset.menu]({ ...dugme.dataset }), satir = y?.bul();
   if (!satir || !y.ic) { y?.kapaninca?.(); return false; }
   menu = { ...y, anahtar: menuAnahtari(dugme) };
-  menuKutu.innerHTML = `<div class="menu-ic">${y.ic}</div>`; menuKutu.setAttribute('role', y.rol || 'group'); menuKutu.setAttribute('aria-label', y.ad);
-  satir.classList.add('secik'); menuDugmesi(menu).setAttribute('aria-expanded', 'true');
+  menuKutu.innerHTML = `${y.rol ? `<svg aria-hidden="true"><path class="damla"/></svg><div class="damla-yazi" aria-hidden="true">${dugme.innerHTML}</div>` : ''}<div class="menu-ic">${y.ic}</div>`;
+  menuKutu.setAttribute('role', y.rol || 'group'); menuKutu.setAttribute('aria-label', y.ad); menuKutu.style.cssText = '';
+  satir.classList.add('secik'); dugme.setAttribute('aria-expanded', 'true');
   (pencere.open ? pencere : document.body).append(menuKutu); menuKutu.showPopover();
-  const ic = menuKutu.firstChild;
+  const ic = menuKutu.querySelector('.menu-ic');
   if (y.rol) ic.style.minWidth = dugme.offsetWidth + 'px';
   menu.en = ic.offsetWidth + (y.rol ? 0 : 1); menu.boy = ic.offsetHeight;   // “Silinsin mi?” yazınca genişliği oynamasın
   ic.style.width = menu.en + 'px';
+  acilan = { ic, dugme, nokta, rol: y.rol, yon: 1, onceki: 0, yer: null, cizici: y.rol ? damlaCizici() : buyumeCizici() };
   menuYerlestir();
   if (!menu) return false;
+  ic.style.height = acilan.yer.h + 'px'; ic.classList.toggle('uzun', menu.boy > acilan.yer.h + 1);
   const secili = y.rol && ic.querySelector('[aria-selected=true]');
   if (secili) ic.scrollTop = secili.offsetTop - (ic.clientHeight - secili.offsetHeight) / 2;
   if (y.rol || klavyeyle) (secili || ic.querySelector('button')).focus({ preventScroll: true });
-  if (!azHareket()) {
-    menuCanli = [menuKutu.animate([{ ...menuYeri(kaynak), opacity: 0, offset: 0 }, { opacity: 1, offset: .35 }], { duration: 380, easing: 'cubic-bezier(.3, 1.28, .4, 1)' }),
-      ic.animate([{ opacity: 0, transform: 'scale(.9)', offset: 0 }, { opacity: 0, offset: .15 }], { duration: 340, easing: 'cubic-bezier(.3, 1.1, .4, 1)' })];
-  }
+  if (azHareket()) { acilan.yer.a = kutuOlc(dugme); acilan.cizici.bitir(acilan); } else { if (!nokta) dugme.classList.add('eridi'); camAkisi(); }
   return true;
 }
-const menuYeri = e => { const r = e.getBoundingClientRect(); return { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', borderRadius: Math.min(24, r.height / 2) + 'px' }; };
 function menuKapat(odakla) {
   if (!menu) return;
   const m = menu, satir = m.bul(), d = menuDugmesi(m);
   m.kapaninca?.(); menu = null;
   satir?.classList.remove('secik'); d?.setAttribute('aria-expanded', 'false');
   if (odakla) d?.focus({ preventScroll: true });
-  if (azHareket() || !menuKutu.matches(':popover-open')) return menuBitir();
-  // Çıktığı düğmeye döner; düğme artık yoksa olduğu yerde söner
-  const simdi = menuYeri(menuKutu), ic = menuKutu.firstChild;
-  menuCanli.forEach(a => a.cancel()); menuKutu.inert = true;
-  const a = menuKutu.animate([{ ...simdi, opacity: 1 }, { ...(d ? menuYeri(d) : simdi), opacity: 0 }], { duration: d ? 210 : 120, easing: 'cubic-bezier(.4, 0, .5, 1)', fill: 'forwards' });
-  menuCanli = [a, ic.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 110, fill: 'forwards' })];
-  a.onfinish = menuBitir;
+  if (azHareket() || !acilan || !menuKutu.matches(':popover-open')) return menuBitir();
+  menuKutu.inert = true;
+  if (!d) { const c = acilan; menuKutu.animate({ opacity: 0 }, { duration: 120, fill: 'forwards' }).onfinish = () => { if (acilan === c) menuBitir(); }; c.yon = 0; return; }   // satırı silindiyse olduğu yerde söner
+  if (acilan.dugme !== d) { acilan.dugme = d; if (!acilan.nokta) d.classList.add('eridi'); }
+  const bosta = !acilan.yon || !acilan.onceki; acilan.yon = -1; acilan.nokta = null; acilan.kapanis = 0;
+  if (bosta) camAkisi();
 }
 function menuBitir() {
   if (menuKutu.matches(':popover-open')) menuKutu.hidePopover();
-  menuCanli.forEach(a => { a.onfinish = null; a.cancel(); }); menuCanli = []; menuKutu.inert = false;
+  acilan?.dugme.classList.remove('eridi'); acilan = null;
+  menuKutu.getAnimations().forEach(a => { a.onfinish = null; a.cancel(); }); menuKutu.inert = false;
+}
+const kutuOlc = e => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+function camAkisi() {
+  const c = acilan;
+  c.onceki = performance.now();
+  const adim = () => {
+    if (acilan !== c || !c.yon) return;
+    const simdi = performance.now(), dt = Math.min(.034, (simdi - c.onceki) / 1000);
+    c.onceki = simdi; if (c.yon < 0) c.kapanis += dt;
+    if (!c.dugme.isConnected) { const d = menu && menuDugmesi(menu); if (d) { c.dugme = d; if (!c.nokta) d.classList.add('eridi'); } else if (!menu) return menuBitir(); }
+    c.yer.a = c.nokta || kutuOlc(c.dugme);
+    if (c.cizici.ilerle(c, dt)) return requestAnimationFrame(adim);
+    c.onceki = 0;
+    if (c.yon < 0) menuBitir(); else c.cizici.bitir(c);
+  };
+  adim();
 }
 // Satırın altında, yer yoksa üstünde durur; satır kaydırılıp gözden kaybolursa ya da silinirse kapanır
 function menuYerlestir(e) {
   if (!menu || menuKutu.contains(e?.target)) return;
   const satir = menu.bul();
   if (!satir) return menuKapat();
-  const b = satir.querySelector(menu.hiza).getBoundingClientRect(), l = satir.closest(menu.sinir).getBoundingClientRect(), g = window.visualViewport;
-  const ust = (g?.offsetTop || 0) + 12, alt = ust + (g?.height || innerHeight) - 24, y0 = Math.max(b.top, l.top), y1 = Math.min(b.bottom, l.bottom), ic = menuKutu.firstChild.style;
+  const b = satir.querySelector(menu.hiza).getBoundingClientRect(), l = satir.closest(menu.sinir).getBoundingClientRect(), g = window.visualViewport, c = acilan;
+  const ust = (g?.offsetTop || 0) + 12, alt = ust + (g?.height || innerHeight) - 24, y0 = Math.max(b.top, l.top), y1 = Math.min(b.bottom, l.bottom), ara = menu.rol ? 12 : 8;
   if (y1 - y0 < 8 || y1 < ust - 12 || y0 > alt + 12) return menuKapat();
-  const altYer = alt - y1 - 8, ustYer = y0 - 8 - ust, istenen = Math.min(menu.boy, menu.tavan || 1e4), asagi = istenen <= altYer || altYer >= ustYer;
-  const h = Math.min(istenen, Math.max(120, asagi ? altYer : ustYer)), w = menu.en, s = menuKutu.style;
-  s.left = Math.max(12, Math.min(innerWidth - w - 12, menu.sag ? b.right - w : b.left)) + 'px';
-  s.top = Math.max(ust, Math.min(alt - h, asagi ? y1 + 8 : y0 - 8 - h)) + 'px';
-  s.width = w + 'px'; s.height = ic.height = h + 'px';
-  // Cam büyürken içindekiler açıldığı köşede sabit durur
-  ic.left = menu.sag ? 'auto' : 0; ic.right = menu.sag ? 0 : 'auto'; ic.top = asagi ? 0 : 'auto'; ic.bottom = asagi ? 'auto' : 0;
-  ic.transformOrigin = `${menu.sag ? '100%' : '0%'} ${asagi ? '0%' : '100%'}`;
+  const altYer = alt - y1 - ara, ustYer = y0 - ara - ust, istenen = Math.min(menu.boy, menu.tavan || 1e4);
+  const asagi = c.yer ? c.yer.asagi : istenen <= altYer || altYer >= ustYer;   // açıkken taraf değiştirmez
+  const h = c.yer ? c.yer.h : Math.min(istenen, Math.max(120, asagi ? altYer : ustYer)), w = menu.en, yeni = !c.yer;
+  c.yer = {
+    asagi, w, h, a: c.yer?.a, sag: menu.sag, x: Math.max(12, Math.min(innerWidth - w - 12, menu.sag ? b.right - w : b.left)),
+    y: menu.rol ? (asagi ? b.bottom + ara : b.top - ara - h) : Math.max(ust, Math.min(alt - h, asagi ? y1 + ara : y0 - ara - h))
+  };
+  if (!yeni && !c.onceki) { c.yer.a = kutuOlc(c.dugme); c.cizici.bitir(c); }
+}
+
+// --- Camın akışı. Yay hesabı, sabitler ve boynun inceliş kuralı Bilal Abdullah Gürşen'in liquid-glass'ından uyarlandı (MIT, github.com/bilalgursen/liquid-glass, bkz. LISANSLAR.md)
+const kis = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), kar = (a, b, o) => a + (b - a) * o, yumusat = (a, b, v) => { const t = kis((v - a) / (b - a)); return t * t * (3 - 2 * t); };
+function yay(s, hedef, hiz, sonum, dt) {
+  const d = s.x - hedef;
+  if (sonum > .9995) { const b = s.v + hiz * d, e = Math.exp(-hiz * dt); s.x = hedef + (d + b * dt) * e; s.v = (s.v - hiz * b * dt) * e; }
+  else {
+    const wd = hiz * Math.sqrt(1 - sonum * sonum), b = (s.v + sonum * hiz * d) / wd, e = Math.exp(-sonum * hiz * dt), c = Math.cos(wd * dt), n = Math.sin(wd * dt), x = (d * c + b * n) * e;
+    s.x = hedef + x; s.v = e * wd * (b * c - d * n) - sonum * hiz * x;
+  }
+}
+// Üç nokta menüsü: düğmenin camı menüye doğru hap gibi fırlar, şişer, az öteye geçip yerine oturur. Öndeki kenar ile boy ayrı yaylarda, arkası bu yüzden geriden gelir.
+function buyumeCizici() {
+  const y = { yol: { x: 0, v: 0 }, kenarA: { x: 0, v: 0 }, boyA: { x: 0, v: 0 }, kenarX: { x: 0, v: 0 }, boyX: { x: 0, v: 0 } };
+  const ACIL = { yol: [.94, .18], kenarA: [.43, .47], boyA: [.33, 0], kenarX: [.54, .28], boyX: [.58, .2] }, HIZ = 1.2;
+  const eksen = (c0, h0, c1, h1, e, s) => {
+    const dh = h1 - h0, w = kis(Math.abs(c1 - c0) / Math.max(Math.abs(dh), 1)), q = kar(e, s, w);
+    return [c0 + (c1 - c0) * e + w * Math.sign(c1 - c0) * dh * (e - q), Math.max(h0 + dh * q, .5)];
+  };
+  const ciz = (c, son) => {
+    const { a, x, y: yy, w, h, asagi, sag } = c.yer, p = son ? 1 : y.yol.x, k = menuKutu.style, ic = c.ic.style, uzak = kis(p);
+    const [cx, hx] = son ? [x + w / 2, w / 2] : eksen(a.x + a.w / 2, a.w / 2, x + w / 2, w / 2, y.kenarX.x, y.boyX.x);
+    const [cy, hy] = son ? [yy + h / 2, h / 2] : eksen(a.y + a.h / 2, a.h / 2, yy + h / 2, h / 2, y.kenarA.x, y.boyA.x);
+    const yari = Math.min(hx, hy), kose = kar(Math.min(a?.w ?? 0, a?.h ?? 0) / 2, 24, uzak);
+    k.left = cx - hx + 'px'; k.top = cy - hy + 'px'; k.width = 2 * hx + 'px'; k.height = 2 * hy + 'px';
+    k.borderRadius = Math.min(yari, kar(Math.max(kose, yari), kose, yumusat(.55, .85, uzak))) + 'px';
+    k.opacity = son ? '' : c.nokta || c.yon < 0 ? yumusat(0, .16, p) : 1;
+    // İçindekiler düğmenin köşesinden, biraz büyük ve bulanıkken netleşerek yerine oturur
+    const gor = son ? 1 : yumusat(.3, .7, p) * (c.yon < 0 ? kis(1 - c.kapanis / .11) : 1), zum = son ? 1 : 1 + .2 * (1 - yumusat(.45, 1, p));
+    ic.height = h + 'px'; ic.left = sag ? 'auto' : 0; ic.right = sag ? 0 : 'auto'; ic.top = asagi ? 0 : 'auto'; ic.bottom = asagi ? 'auto' : 0;
+    ic.transformOrigin = `${sag ? '100%' : '0%'} ${asagi ? '0%' : '100%'}`; ic.transform = zum === 1 ? '' : `scale(${zum.toFixed(4)})`;
+    ic.opacity = gor === 1 ? '' : gor; ic.filter = gor === 1 ? '' : `blur(${((1 - gor) * 6).toFixed(2)}px)`;
+    if (c.yon < 0 && p < .22) c.dugme.classList.remove('eridi');
+  };
+  return {
+    ilerle(c, dt) {
+      let canli = false; const ac = c.yon > 0;
+      for (const ad in y) { const [sure, sek] = ac ? ACIL[ad] : [.44, .06]; yay(y[ad], ac ? 1 : 0, 2 * Math.PI / sure * (ac ? HIZ : 1), 1 - sek, dt); canli ||= Math.abs(y[ad].x - (ac ? 1 : 0)) > .0015 || Math.abs(y[ad].v) > .02; }
+      if (!ac && y.yol.x < .012) canli = false;
+      if (canli) ciz(c);
+      return canli;
+    },
+    bitir: c => ciz(c, true)
+  };
+}
+// Açılır liste: kutu ile liste tek bir su kütlesidir; liste kutudan şişerek iner, aradaki boyun incelip kopar, iki damla da titreyip durulur. Kapanış aynısının tersi.
+function damlaCizici() {
+  const ADIM = 1 / 120, HIZ = 1.12, KAPANIS = 2.5, yol = menuKutu.querySelector('.damla'), svg = yol.parentNode, yazi = menuKutu.querySelector('.damla-yazi'), PAY = 64;
+  let kareler, olcu = '', t = 0, ogeler;
+  const sekil = (f, a, c, yon) => {
+    const y = kis(f.ac, -.04, 1.08), o = kis(y), tut = f.bag * yumusat(0, .6, o), r = f.sars;
+    const gov = { x: a.x + a.w / 2, y: a.y + a.h / 2 + yon * 5 * tut - yon * 1.6 * r, hx: a.w / 2 - .75 - 1.5 * tut + 2.2 * r, hy: a.h / 2 - .75 + tut - 1.8 * r };
+    const kenar = yon < 0 ? a.y : a.y + a.h, yakinSon = yon < 0 ? c.y + c.h : c.y, uzakSon = yon < 0 ? c.y : c.y + c.h;
+    const yakin = kar(kenar - yon * 20, yakinSon - yon * 9 * f.bag, yumusat(0, .55, o)) + yon * 4.5 * r * yumusat(0, .35, o), uzak = kar(kenar - yon, uzakSon, y) + yon * 2 * r;
+    const hx = kar(a.w * .22, c.w / 2, y) * (1 - .01 * r), hy = Math.max(Math.abs(uzak - yakin) / 2, .5), cikis = yon * (uzak - kenar);
+    const k = Math.max(50 * f.bag * yumusat(-4, 52, cikis), .05);
+    return { gov, lis: { x: kar(gov.x, c.x + c.w / 2, o), y: (yakin + uzak) / 2, hx, hy, r: Math.min(kar(24, 43, kis(f.bag)), hx, hy) }, k, boyun: a.w * kar(.2, .6, kis(f.bag)), bitisik: k > 2 * Math.max(yon * (yakin - (gov.y + yon * gov.hy)), 0), cikis: yumusat(0, 48, cikis) };
+  };
+  const hesapla = (a, c, yon) => {   // açılışın bütün kareleri; kapanış bunları geriye oynatır
+    const ac = { x: 0, v: 0 }, bag = { x: 1, v: 0 }, sars = { x: 0, v: 0 }; let bitisik = true, koptu = false;
+    kareler = [{ ac: 0, bag: 1, sars: 0 }];
+    for (let i = 0; i < 156; i++) {
+      yay(ac, 1, 11, 1, ADIM); yay(bag, ac.x < .1 ? 1 : 0, koptu ? 30 : 5.6, 1, ADIM); yay(sars, 0, 19, .27, ADIM);
+      const f = { ac: ac.x, bag: bag.x, sars: sars.x }, s = sekil(f, a, c, yon);
+      if (bitisik && !s.bitisik && !koptu) { koptu = true; sars.v += 30; }
+      bitisik = s.bitisik; kareler.push(f);
+    }
+  };
+  const kutuUzak = (px, py, k, r) => { const qx = Math.abs(px - k.x) - k.hx + r, qy = Math.abs(py - k.y) - k.hy + r; return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r; };
+  // Kütlenin dış çizgisi: her satırda sol ve sağ kenar aranır. Satırda su yoksa çizgi orada ikiye ayrılır.
+  const cizgi = s => {
+    const { gov, lis, k, boyun } = s, rg = Math.min(gov.hx, gov.hy);
+    const su = (x, y) => {
+      const A = kutuUzak(x, y, lis, lis.r), B = kutuUzak(x, y, gov, rg), n = (x - gov.x) / boyun, q = Math.max(k * Math.exp(.2 - Math.sqrt(n * n + .04)), .001), h = kis(.5 + .5 * (B - A) / q);
+      return kar(B, A, h) - q * h * (1 - h);
+    };
+    const uclar = [gov.y - gov.hy, gov.y + gov.hy, lis.y - lis.hy, lis.y + lis.hy], bas = Math.min(...uclar) - 6, son = Math.max(...uclar) + 6, satir = [];
+    for (let y = bas; y < son; y += 2.5) satir.push(y);
+    for (const u of uclar) for (const o of [.03, .25, .7, 1.4, 2.4, 3.8, 5.5]) satir.push(u - o, u + o);
+    satir.sort((p, q) => p - q);
+    const sol0 = Math.min(gov.x - gov.hx, lis.x - lis.hx) - 24, sag0 = Math.max(gov.x + gov.hx, lis.x + lis.hx) + 24, tohum = [gov.x, lis.x];
+    const ara = (dis, ic, y) => { for (let i = 0; i < 12; i++) { const m = (dis + ic) / 2; su(m, y) > 0 ? dis = m : ic = m; } return (dis + ic) / 2; };
+    let d = '', sol = [], sag = [];
+    const kapa = () => { if (sol.length > 1) d += 'M' + sol.concat(sag.reverse()).join('L') + 'Z'; sol = []; sag = []; };
+    for (const y of satir) {
+      const x = su(tohum[0], y) <= su(tohum[1], y) ? tohum[0] : tohum[1];
+      if (su(x, y) > 0) { kapa(); continue; }
+      sol.push(ara(sol0, x, y).toFixed(1) + ' ' + y.toFixed(1)); sag.push(ara(sag0, x, y).toFixed(1) + ' ' + y.toFixed(1));
+    }
+    kapa();
+    return d;
+  };
+  const ciz = (c, son) => {
+    const { a, x, y, w, h, asagi } = c.yer, yon = asagi ? 1 : -1, X = Math.min(a.x, x) - PAY, Y = Math.min(a.y, y) - PAY, k = menuKutu.style, ic = c.ic.style;
+    const A = { ...a, x: a.x - X, y: a.y - Y }, C = { x: x - X, y: y - Y, w, h }, o = [A.x, A.y, a.w, a.h, C.x, C.y, w, h].map(v => v.toFixed(1)).join();
+    if (o !== olcu) {
+      if (!kareler) hesapla(A, C, yon);
+      olcu = o; svg.setAttribute('width', Math.max(A.x + a.w, C.x + w) + PAY); svg.setAttribute('height', Math.max(A.y + a.h, C.y + h) + PAY);
+      Object.assign(yazi.style, { left: A.x + 'px', top: A.y + 'px', width: a.w + 'px', height: a.h + 'px' });
+      ic.left = C.x + 'px'; ic.top = C.y + 'px'; ic.height = h + 'px';
+      k.width = svg.getAttribute('width') + 'px'; k.height = svg.getAttribute('height') + 'px';
+    }
+    k.left = X + 'px'; k.top = Y + 'px';
+    const n = son ? kareler.length - 1 : kis(t / ADIM, 0, kareler.length - 1), i = Math.min(kareler.length - 2, Math.floor(n)), p = kareler[i], q = kareler[i + 1], f = {};
+    for (const ad in p) f[ad] = kar(p[ad], q[ad], n - i);
+    if (son) f.bag = f.sars = 0, f.ac = 1;
+    const s = sekil(f, A, C, yon), L = s.lis;
+    yol.setAttribute('d', cizgi(s));
+    svg.style.setProperty('--cikis', s.cikis.toFixed(3)); yazi.classList.toggle('acik', c.yon > 0);
+    // Seçenekler liste yerine otururken kutuya yakın olandan başlayarak belirir
+    ogeler ||= [...c.ic.children].filter(b => b.offsetTop + b.offsetHeight > c.ic.scrollTop && b.offsetTop < c.ic.scrollTop + h);
+    const ilk = kareler.findIndex(z => z.ac > .62) * ADIM, sol = C.x, ust = C.y;
+    ic.clipPath = son ? '' : `inset(${Math.max(0, L.y - L.hy - ust).toFixed(1)}px ${Math.max(0, sol + w - L.x - L.hx).toFixed(1)}px ${Math.max(0, ust + h - L.y - L.hy).toFixed(1)}px ${Math.max(0, L.x - L.hx - sol).toFixed(1)}px round 24px)`;
+    ic.opacity = c.yon < 0 ? kis(1 - c.kapanis / .1) : '';
+    ogeler.forEach((b, j) => { const g = son ? 1 : yumusat(0, .2, t - ilk - (asagi ? j : ogeler.length - 1 - j) * .032); b.style.opacity = g === 1 ? '' : g; b.style.transform = g === 1 ? '' : `translateY(${(-7 * yon * (1 - g)).toFixed(1)}px) scale(${(.96 + .04 * g).toFixed(3)})`; });
+  };
+  return {
+    ilerle(c, dt) {
+      if (kareler) t = Math.min(t, (kareler.length - 1) * ADIM) + dt * (c.yon > 0 ? HIZ : -KAPANIS);
+      if (c.yon < 0 && !c.kisaldi) { c.kisaldi = true; let i = kareler.length - 1; while (i > 1 && kareler[i].ac > .985) i--; t = Math.min(t, i * ADIM); }   // durulmuş son kısım geri oynatılmaz
+      if (kareler && (c.yon > 0 ? t >= (kareler.length - 1) * ADIM : t <= 0)) return false;
+      ciz(c);
+      return true;
+    },
+    bitir(c) { ciz(c, true); }
+  };
 }
 // Klavye: oklar, Home, End ve listede harfle arama
 let yazilan = '', yazilma = 0;
@@ -593,6 +735,7 @@ addEventListener('keydown', e => {
 }, true);
 // Basılı tutma: parmak kaymadan yarım saniyeye yakın durursa menü açılır, kalkarken gelen dokunma yutulur
 let basili = null, basiliYut = 0;
+const parmakAlti = e => ({ x: e.clientX - 20, y: e.clientY - 20, w: 40, h: 40 });
 const basilanSatir = e => e.closest?.('.uc-nokta') ? null : e.closest?.('.m .balon, .uyeler li')?.closest('.m, li').querySelector('.uc-nokta');   // satırın üç noktası
 const basiliBirak = e => { if (basili && (!e || e.pointerId === basili.id)) { clearTimeout(basili.sure); if (basili.acildi) basiliYut = performance.now() + 120; basili = null; } };
 document.addEventListener('pointerdown', e => {
@@ -603,7 +746,7 @@ document.addEventListener('pointerdown', e => {
   const t = basili = { id: e.pointerId, x: e.clientX, y: e.clientY, acildi: false };
   t.sure = setTimeout(() => {
     if (basili !== t || !b.isConnected) return;
-    t.acildi = menuAc(b, false, mesaj?.isConnected ? mesaj : b);
+    t.acildi = menuAc(b, false, mesaj && parmakAlti(e));   // mesajda parmağın altından çıkar
     if (t.acildi) navigator.vibrate?.(10);
   }, 420);
 });
@@ -614,7 +757,7 @@ addEventListener('click', e => { if (performance.now() < basiliYut && e.target.c
 document.addEventListener('contextmenu', e => {
   const b = basilanSatir(e.target);
   if (!b || !getSelection().isCollapsed) return;
-  if (menu?.anahtar === menuAnahtari(b) || menuAc(b, false, e.target.closest('.balon') || b)) { e.preventDefault(); if (basili) { clearTimeout(basili.sure); basili.acildi = true; } }
+  if (menu?.anahtar === menuAnahtari(b) || menuAc(b, false, e.target.closest('.balon') && parmakAlti(e))) { e.preventDefault(); if (basili) { clearTimeout(basili.sure); basili.acildi = true; } }
 });
 addEventListener('scroll', menuYerlestir, { passive: true, capture: true });
 addEventListener('resize', () => menuYerlestir()); window.visualViewport?.addEventListener('resize', () => menuYerlestir());
