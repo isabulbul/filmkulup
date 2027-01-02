@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20270102130222';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20270102133720';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -128,6 +128,74 @@ const kipir = e => { if (e?.animate && !azHareket()) e.animate([{ transform: 'sc
 async function dugmeyle(dugme, is) {
   if (dugme) dugme.disabled = true;
   try { await is(); } catch (e) { bildir(e.message); } finally { if (dugme) dugme.disabled = false; }
+}
+
+// ---------- Dalgalar ----------
+
+// Oy verilince haktan bir damla düğmeye akar, düğmeden turuncu bir halka yalnızca o satıra yayılır; geri alınınca damla yerine döner
+function oyDalgasi(id, ver) {
+  const d = icerik.querySelector(`.oy[data-id="${id}"]`), satir = d?.closest('li');
+  if (!satir) return;
+  const nokta = icerik.querySelectorAll('.hak i')[icerik.querySelectorAll('.hak i.var').length - (ver ? 0 : 1)];
+  if (azHareket()) return;
+  const yer = e => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2 + scrollX, y: r.top + r.height / 2 + scrollY }; };
+  const halka = () => {
+    if (!d.isConnected) return;
+    kipir(d);
+    const r = satir.getBoundingClientRect(), k = d.getBoundingClientRect(), x = k.left + k.width / 2 - r.left, y = k.top + k.height / 2 - r.top;
+    const cap = 2.3 * Math.hypot(Math.max(x, r.width - x), Math.max(y, r.height - y)), kutu = document.createElement('span'), h = document.createElement('i');
+    kutu.className = 'oy-dalga'; kutu.setAttribute('aria-hidden', 'true'); h.style.cssText = `left:${x - cap / 2}px;top:${y - cap / 2}px;width:${cap}px;height:${cap}px`;
+    kutu.append(h); satir.append(kutu);
+    h.animate([{ transform: 'scale(.12)', opacity: 1 }, { opacity: .9, offset: .45 }, { transform: 'scale(1)', opacity: 0 }], { duration: 720, easing: 'cubic-bezier(.2, .6, .35, 1)', fill: 'forwards' }).onfinish = () => kutu.remove();
+  };
+  if (!nokta) { if (ver) halka(); else kipir(d); return; }
+  const A = yer(ver ? nokta : d), B = yer(ver ? d : nokta), damla = document.createElement('i');
+  damla.className = 'oy-damla'; damla.setAttribute('aria-hidden', 'true'); document.body.append(damla);
+  // Yay çizerek gider; hızlandıkça uzar, varınca toparlanır
+  const orta = { x: Math.max(A.x, B.x) + 26, y: (A.y + B.y) / 2 }, kare = [], N = 22;
+  const nerede = t => ({ x: (1 - t) ** 2 * A.x + 2 * t * (1 - t) * orta.x + t * t * B.x, y: (1 - t) ** 2 * A.y + 2 * t * (1 - t) * orta.y + t * t * B.y });
+  for (let i = 0; i <= N; i++) {
+    const t = i / N, e = t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2, p = nerede(e), q = nerede(Math.min(1, e + .01)), o = nerede(Math.max(0, e - .01));
+    const uza = 1 + Math.min(1.1, Math.sin(t * Math.PI) ** 2 * Math.hypot(B.x - A.x, B.y - A.y) / 220);
+    kare.push({ transform: `translate(${p.x - 7}px, ${p.y - 7}px) rotate(${Math.atan2(q.y - o.y, q.x - o.x)}rad) scale(${uza}, ${1 / Math.sqrt(uza)})` });
+  }
+  const sure = Math.min(560, 340 + Math.hypot(B.x - A.x, B.y - A.y) * .35);
+  if (!ver) { nokta.animate([{ opacity: 0 }, { opacity: 0 }], { duration: sure }); kipir(d); }
+  damla.animate(kare, { duration: sure, easing: 'linear' }).onfinish = () => { damla.remove(); if (ver) halka(); else kipir(nokta); };
+}
+
+// Oylama bitip yeni film ya da kitap seçilince, onu ilk gören üyeye bir kez: ekranın ortasından afişin renklerinde bir halka açılır, seçilen arkasından çıkar
+let acilis = null;
+function kazananAcilisi() {
+  if (!D || acilis) return;
+  const ad = ozel('fk_kazanan'), once = yazar.oku(ad), simdi = D.haftanin?.id || 'yok';
+  if (once === simdi) return;
+  // İlk kez bakılıyorsa ya da hareket istenmiyorsa yalnızca not edilir
+  if (!once || simdi === 'yok' || azHareket()) { yazar.yaz(ad, simdi); return; }
+  if (sayfa() !== 'hafta' || pencere.open || document.hidden || document.activeElement?.matches?.('input, textarea')) return;   // uygun olunca oynar
+  yazar.yaz(ad, simdi);
+  const h = D.haftanin, adres = kapakUrl(h.imdb, h.film, 'medium'), ekran = document.createElement('div');
+  ekran.className = 'acilis'; ekran.setAttribute('aria-hidden', 'true');
+  ekran.innerHTML = `<div class="acilis-ortu"><p>${ik(sz('bilet', 'kitap'))}<b>${esc(secilenAdi())}</b><span>belli oldu</span></p></div><div class="acilis-halka"><i></i></div>`;
+  if (adres) ekran.style.setProperty('--renk', `url("${adres}")`);
+  document.body.append(ekran); scrollTo(0, 0);
+  const bu = acilis = { ekran }, sil = () => { ekran.remove(); if (acilis === bu) acilis = null; };
+  const yazi = ekran.querySelector('p');
+  yazi.animate([{ opacity: 0, transform: 'translateY(10px) scale(.94)' }, { opacity: 1, transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.3, 1.3, .4, 1)' });
+  let acildi = false;
+  const ac = () => {
+    if (acildi) return;
+    acildi = true;
+    const W = innerWidth, H = innerHeight, son = Math.hypot(W / 2, H * .6) + 190, s = { duration: 1150, easing: 'cubic-bezier(.45, .05, .5, 1)', fill: 'forwards' };
+    ekran.classList.add('acik');
+    yazi.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(1.12)' }], { duration: 200, fill: 'forwards' });
+    ekran.animate([{ '--yaricap': '0px' }, { '--yaricap': son + 'px' }], s).onfinish = sil;
+    const afis_ = icerik.querySelector('.film-ust .afis');
+    afis_?.animate([{ transform: 'scale(.8)', opacity: 0 }, { transform: 'scale(.8)', opacity: 0, offset: .2 }, { transform: 'scale(1.05)', opacity: 1, offset: .7 }, { transform: 'none', opacity: 1 }], { duration: 950, easing: 'ease-out' });
+  };
+  ekran.addEventListener('pointerdown', ac);   // dokunan beklemez
+  const resim = new Image(), hazir = new Promise(r => { resim.onload = resim.onerror = r; if (adres) resim.src = adres; else r(); });
+  Promise.all([new Promise(r => setTimeout(r, 1150)), Promise.race([hazir, new Promise(r => setTimeout(r, 2500))])]).then(ac);
 }
 
 // ---------- Ortak parçalar ----------
@@ -322,11 +390,12 @@ function sonucCiz() {
     aday.has(m.id) ? '<br><span class="etiket">Aday</span>' : secilen.has(m.id) ? '<br><span class="etiket">Seçildi</span>' : ''}</button>`).join('')}</section>`;
 }
 
+const GENIS_DURUM = { hata: 'Geniş arama şu an yanıt vermiyor. ', sinir: 'Geniş arama hakkın şimdilik doldu, yarın yeniden deneyebilirsin. ' };
 function kitapSonucCiz(not) {
   const g = arama.genis, acik = !g && !arama.link;   // geniş arama henüz yapılmadı
   const n = arama.sonuc?.length || 0, altta = acik && (!n || n > 6);   // kısa listede üstteki düğme yeter
   const yardim = ilk => `<section class="kart"><h2>${ilk ? 'Aradığın kitap çıkmazsa' : 'Aradığın burada yok mu?'}</h2>
-    ${ilk || !altta ? `<p class="soluk">${g === 'hata' && !arama.sonuc?.length ? 'Geniş arama şu an yanıt vermiyor. ' : ''}Kitabın 1000Kitap, Goodreads ya da idefix'teki linkini yukarıdaki kutuya yapıştırabilir ya da kitabı elle ekleyebilirsin.</p>`
+    ${ilk || !altta ? `<p class="soluk">${arama.sonuc?.length ? '' : GENIS_DURUM[g] || ''}Kitabın 1000Kitap, Goodreads ya da idefix'teki linkini yukarıdaki kutuya yapıştırabilir ya da kitabı elle ekleyebilirsin.</p>`
       : '<p class="soluk">Yeni çıkan kitaplar için Goodreads ve 1000Kitap\'a da bakılabilir.</p>'}
     <div class="dugmeler">${ilk || !altta ? '' : '<button class="d" data-is="kitap-genis">Daha geniş ara</button>'}<button class="d ikinci" data-is="kitap-elle">Elle ekle</button></div></section>`;
   if (g === 'suruyor' && !arama.sonuc?.length) return not('Kataloglarda çıkmadı, Goodreads ve 1000Kitap\'a bakılıyor');
@@ -335,7 +404,7 @@ function kitapSonucCiz(not) {
   if (!arama.sonuc.length) return not('Bu adla kitap bulunamadı.') + yardim();
   // Liste uzun olabilir; düğme ve durum üstte de durur
   const ust = acik ? '<section class="kart genis-ust"><span>Listede yok mu?</span><button class="d kucuk" data-is="kitap-genis">Daha geniş ara</button></section>'
-    : g === 'suruyor' ? not('Goodreads ve 1000Kitap\'a bakılıyor') : g === 'bos' ? not('Geniş aramada başka kitap çıkmadı.') : g === 'hata' ? not('Geniş arama şu an yanıt vermiyor.') : '';
+    : g === 'suruyor' ? not('Goodreads ve 1000Kitap\'a bakılıyor') : g === 'bos' ? not('Geniş aramada başka kitap çıkmadı.') : GENIS_DURUM[g] ? not(GENIS_DURUM[g]) : '';
   return ust + `<section class="kart izgara">${arama.sonuc.map((k, i) => { const v = kitapVar(k); return `<button data-is="kitap-ac" data-n="${i}">${afis(k.id, k)}<b>${esc(k.ad)}</b><span class="soluk">${esc(k.yazar)}</span>${
     v ? `<br><span class="etiket">${'oyum' in v ? 'Aday' : 'Seçildi'}</span>` : ''}</button>`; }).join('')}</section>${g === 'suruyor' ? '' : yardim()}`;
 }
@@ -380,7 +449,8 @@ async function genisAra() {
   const goster = () => { const s = $('#sonuclar'); if (s && arama === bu) s.innerHTML = sonucCiz(); };
   bu.genis = 'suruyor'; goster();
   try {
-    const { kitaplar } = await sunucuIsi({ ara: bu.q.trim() }, c?.signal);
+    const { kitaplar, kod } = await sunucuIsi({ ara: bu.q.trim() }, c?.signal);
+    if (kod === 'SINIR') { bu.genis = 'sinir'; return goster(); }
     if (!kitaplar) throw 0;
     const eski = [...bu.sonuc || []], yeni = [];
     const ayni = (a, b) => KITAP.anahtar(a.ad, a.yazar) === KITAP.anahtar(b.ad, b.yazar) || !!a.isbn && a.isbn === b.isbn;
@@ -1535,7 +1605,7 @@ function ciz() {
   else if (anahtar) icerik.querySelector(anahtar)?.focus({ preventScroll: true });
   document.title = D.kulup.ad;
   if (!pencere.open) sohbetleriKur();
-  okunmamisCiz(); gecisIsaretle(); camlariBagla(); fotolariGetir(); kapaklariBul();
+  okunmamisCiz(); gecisIsaretle(); camlariBagla(); fotolariGetir(); kapaklariBul(); kazananAcilisi();
   if (!azHareket()) setTimeout(() => camlar.forEach(mercekHazirla), 300);
 }
 
@@ -1570,9 +1640,11 @@ const ISLER = {
   oy: d => dugmeyle(d, async () => {
     const a = D.adaylar.find(x => x.id === d.dataset.id);
     if (!a) return;
-    await islem('fk_oy', { p_oneri: a.id, p_ver: !a.oyum });
-    if (pencere.open) pencereKapat();
-    kipir(icerik.querySelector(`.oy[data-id="${a.id}"]`));
+    const ver = !a.oyum;
+    await islem('fk_oy', { p_oneri: a.id, p_ver: ver });
+    const bekle = pencere.open ? 260 : 0;
+    if (bekle) pencereKapat();
+    setTimeout(() => oyDalgasi(a.id, ver), azHareket() ? 0 : bekle);
   }),
   'geri-cek': d => onayla(d, 'Geri çekmek için yeniden dokun', () => dugmeyle(d, async () => {
     await islem('fk_geri_cek', { p_oneri: d.dataset.id }); pencereKapat(); bildir(sz('Film adaylardan çıktı.', 'Kitap adaylardan çıktı.'));
@@ -1635,6 +1707,14 @@ function onayla(d, soru, is) {
   d.dataset.emin = '1'; y.textContent = soru;
   setTimeout(() => { if (d.isConnected && !d.disabled) { delete d.dataset.emin; y.innerHTML = eski; } }, 4000);
 }
+
+// Kapalı bölümdeki eksik alan gönderimi sessizce durdururdu: bölüm açılır, alan gösterilir
+document.addEventListener('invalid', e => {
+  const b = e.target.closest?.('.bolum:not(.acik)');
+  if (!b) return;
+  e.preventDefault(); b.classList.add('acik'); b.querySelector('h3 button').setAttribute('aria-expanded', 'true');
+  setTimeout(() => { if (e.target.isConnected && !e.target.checkValidity()) e.target.reportValidity(); }, azHareket() ? 30 : 380);
+}, true);
 
 const FORMLAR = {
   async mesaj(f) {

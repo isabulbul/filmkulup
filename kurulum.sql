@@ -156,6 +156,13 @@ create table if not exists kulup.kapaklar (        -- telefonla çekilen kapakla
   veri text not null
 );
 alter table kulup.kapaklar enable row level security;
+create table if not exists kulup.aramalar (        -- kredi harcayan aramalar; kişi başı sınır için, bir ay tutulur
+  uye_id uuid not null references kulup.uyeler on delete cascade,
+  tur text not null check (tur in ('genis', 'kapak')),
+  zaman timestamptz not null default now()
+);
+create index if not exists aramalar_uye on kulup.aramalar (uye_id, tur, zaman);
+alter table kulup.aramalar enable row level security;
 
 alter table kulup.anahtarlar enable row level security;
 alter table kulup.aboneler enable row level security;
@@ -182,6 +189,16 @@ $$;
 create or replace function kulup.sade(t text) returns text
 language sql immutable as $$
   select lower(translate(btrim(regexp_replace(t, '\s+', ' ', 'g')), 'İIŞĞÜÖÇ', 'iışğüöç'))
+$$;
+-- Kitap adı ve yazarı karşılaştırılırken büyük harf, aksan ve noktalama sayılmaz (kitap.js'teki sade ile aynı)
+create or replace function kulup.kitap_sade(t text) returns text
+language sql immutable as $$
+  select btrim(regexp_replace(regexp_replace(normalize(lower(translate(coalesce(t, ''), 'İIıŞşĞğÜüÖöÇç', 'iiissgguuoocc')), nfd),
+    U&'[\0300-\036F]', '', 'g'), U&'[[:space:][:punct:]\00A0\00AB\00BB\2010-\2027\2030-\205E]+', ' ', 'g'))
+$$;
+create or replace function kulup.soyadlar(t text) returns text[]
+language sql immutable as $$
+  select coalesce(array_agg(s) filter (where s <> ''), '{}') from (select substring(kulup.kitap_sade(y) from '\S+$') as s from unnest(string_to_array(t, ',')) y) x
 $$;
 
 drop function if exists kulup.sonraki_kapanis(timestamptz);   -- tek kulüplü eski biçim
@@ -366,6 +383,22 @@ begin
   return u;
 end $$;
 
+-- Kredi harcayan aramadan önce gönderici işlev sorar: hakkı varsa sayar ve true döner. Bir üye ortak kotayı tek başına bitiremez.
+create or replace function kulup.arama_say(p_token text, p_tur text) returns boolean
+language plpgsql security definer set search_path = kulup, public, extensions as $$
+declare
+  u kulup.uyeler := kulup.uye_bul(p_token);
+  gun int; ay int;
+  sinir int := case p_tur when 'genis' then 10 else 15 end;
+begin
+  perform pg_advisory_xact_lock(hashtext('arama ' || u.id));
+  delete from kulup.aramalar where zaman < now() - interval '30 days';
+  select count(*) filter (where zaman > now() - interval '1 day'), count(*) into gun, ay from kulup.aramalar where uye_id = u.id and tur = p_tur;
+  if gun >= sinir or ay >= 40 then return false; end if;
+  insert into kulup.aramalar (uye_id, tur) values (u.id, p_tur);
+  return true;
+end $$;
+
 -- Puanlar ve yorumlar, kişi kendi puanını verene kadar sunucudan hiç gönderilmez.
 create or replace function kulup.film_json(p_oneri uuid, p_uye uuid, p_guncel boolean) returns jsonb
 language sql stable set search_path = kulup, public as $$
@@ -527,11 +560,11 @@ begin
     raise exception '%', case when kitap then 'Kitap bilgisi eksik.' else 'Film bilgisi eksik.' end;
   end if;
   if kitap and v_yazar = '' then raise exception 'Kitabın yazarını da yaz.'; end if;
-  -- Aynı kitap başka bir baskıyla ya da linkle yeniden gelebilir; ad ve yazar soyadı da karşılaştırılır
+  -- Aynı kitap başka bir baskıyla ya da linkle yeniden gelebilir; ad ve yazar soyadları da karşılaştırılır, yazarlardan birinin tutması yeter
   select o.durum into v_durum from kulup.oneriler o join kulup.filmler f using (imdb_id)
    where o.kulup = u.kulup and o.durum in ('aday', 'secildi') and (o.imdb_id = v_id or kitap
-     and kulup.sade(f.bilgi ->> 'ad') = kulup.sade(v_ad)
-     and kulup.sade(substring(f.bilgi ->> 'yazar' from '\S+$')) = kulup.sade(substring(v_yazar from '\S+$')))
+     and kulup.kitap_sade(f.bilgi ->> 'ad') = kulup.kitap_sade(v_ad)
+     and kulup.soyadlar(f.bilgi ->> 'yazar') && kulup.soyadlar(v_yazar))
    order by o.durum limit 1;
   if v_durum = 'aday' then raise exception '%', case when kitap then 'Bu kitap zaten adaylar arasında.' else 'Bu film zaten adaylar arasında.' end; end if;
   if v_durum = 'secildi' then raise exception '%', case when kitap then 'Kulüp bu kitabı zaten seçti.' else 'Kulüp bu filmi zaten seçti.' end; end if;

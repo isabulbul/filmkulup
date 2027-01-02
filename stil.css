@@ -294,6 +294,25 @@ input[type=date]::-webkit-date-and-time-value { text-align: start; }
 .yanit-iptal::after { content: ""; position: absolute; inset: -5px; }
 .m.vurgu .balon { animation: vurgu 1.4s ease-out; }
 @keyframes vurgu { 0%, 45% { box-shadow: 0 0 0 3px var(--kehribar); } }
+
+/* Dalgalar, bkz. oyDalgasi() ve kazananAcilisi() */
+.liste li { position: relative; }
+.oy-dalga { position: absolute; inset: 0 -16px; overflow: hidden; pointer-events: none; }
+.oy-dalga i { position: absolute; margin-left: 16px; border-radius: 50%; background: radial-gradient(closest-side, transparent 46%, rgb(255 176 64 / .1) 58%, rgb(255 168 48 / .5) 82%, rgb(255 214 140 / .85) 93%, transparent 100%); }
+.oy-damla { position: absolute; z-index: 6; left: 0; top: 0; width: 14px; height: 14px; border-radius: 50%; pointer-events: none; background: var(--kehribar); box-shadow: inset 0 1px 0 rgb(255 255 255 / .55), 0 0 0 1px light-dark(#c47a10, transparent), 0 4px 10px -3px rgb(150 80 0 / .6); }
+@property --yaricap { syntax: "<length>"; inherits: true; initial-value: 0px; }
+.acilis { position: fixed; z-index: 30; inset: 0; overflow: hidden; --orta: 50% 42%; }
+.acilis.acik { pointer-events: none; }
+.acilis > div { position: absolute; inset: 0; }
+.acilis-ortu { display: grid; place-items: center; padding-bottom: 16vh; background: radial-gradient(90% 70% at 50% 30%, light-dark(#fbf7f1, #4a3d34), light-dark(#d9d1c6, #1c130e)); }
+.acilis-ortu p { display: grid; justify-items: center; gap: 4px; text-align: center; font-size: 19px; color: var(--soluk); }
+.acilis-ortu b { font-size: 32px; font-weight: 650; letter-spacing: -.022em; line-height: 1.15; color: var(--yazi); }
+.acilis-ortu .ik { width: 34px; height: 34px; margin-bottom: 10px; color: var(--kehribar); }
+.acilis.acik .acilis-ortu { -webkit-mask: radial-gradient(circle at var(--orta), transparent calc(var(--yaricap) - 90px), #000 calc(var(--yaricap) - 20px)); mask: radial-gradient(circle at var(--orta), transparent calc(var(--yaricap) - 90px), #000 calc(var(--yaricap) - 20px)); }
+.acilis-halka { visibility: hidden; }
+.acilis.acik .acilis-halka { visibility: visible; -webkit-mask: radial-gradient(circle at var(--orta), transparent calc(var(--yaricap) - 190px), rgb(0 0 0 / .55) calc(var(--yaricap) - 90px), #000 calc(var(--yaricap) - 14px), transparent var(--yaricap)); mask: radial-gradient(circle at var(--orta), transparent calc(var(--yaricap) - 190px), rgb(0 0 0 / .55) calc(var(--yaricap) - 90px), #000 calc(var(--yaricap) - 14px), transparent var(--yaricap)); }
+.acilis-halka i { position: absolute; inset: -60px; background: var(--renk, none) center / cover, linear-gradient(140deg, #ffb54a, #e0662a 45%, #8a4cff); filter: blur(34px) saturate(1.9) brightness(1.25); }
+.acilis-halka::after { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at var(--orta), transparent calc(var(--yaricap) - 26px), rgb(255 250 240 / .9) calc(var(--yaricap) - 12px), transparent var(--yaricap)); }
 .balon.silik { display: grid; align-items: center; justify-items: center; overflow: hidden; }
 .balon.silik > * { grid-area: 1 / 1; }
 .balon .gizli { justify-self: start; filter: blur(7px); opacity: .5; user-select: none; -webkit-user-select: none; pointer-events: none; }

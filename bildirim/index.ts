@@ -232,12 +232,16 @@ const ayniMi = (a: Kitap, b: Kitap) => {
   return (x === y || x.startsWith(y + ' ') || y.startsWith(x + ' ')) && soyadlar(a.yazar).some((z) => z && soyadlar(b.yazar).includes(z));
 };
 
-// Bulunan kitaplar; iki kaynak da yanıt vermediyse null
-async function genisBul(ara: string): Promise<Kitap[] | null> {
+// Kredi harcayan her arama üyenin hakkından düşer (kurulum.sql, arama_say)
+const hakVar = async (token: unknown, tur: string) => (await sql`select kulup.arama_say(${String(token ?? '')}, ${tur}) as var`)[0].var as boolean;
+
+// Bulunan kitaplar; iki kaynak da yanıt vermediyse null, hak dolduysa 'sinir'
+async function genisBul(ara: string, hak: () => Promise<boolean> = () => Promise.resolve(true)): Promise<Kitap[] | null | 'sinir'> {
   const q = ara.replace(/\s+/g, ' ').replace(/\b(site|inurl|intitle):/gi, '').trim().slice(0, 120), a = sade(q);
   if (a.length < 2) return [];
   const onceki = bulunanlar.get(a);
   if (onceki) return onceki;
+  if (!await hak()) return 'sinir';
   const [g, k] = await Promise.allSettled([goodreadsAra(q), binKitapAra(q)]);
   for (const x of [g, k]) if (x.status === 'rejected') console.error('geniş arama', String(x.reason));
   if (g.status === 'rejected' && k.status === 'rejected') return null;
@@ -256,7 +260,8 @@ async function genisBul(ara: string): Promise<Kitap[] | null> {
 
 async function genisIsi(b: { ara: string; token: string }) {
   if (!await uyeMi(b.token)) return yanit(OTURUM);
-  const kitaplar = await genisBul(String(b.ara));
+  const kitaplar = await genisBul(String(b.ara), () => hakVar(b.token, 'genis'));
+  if (kitaplar === 'sinir') return yanit({ hata: 'Geniş arama hakkın şimdilik doldu, yarın yeniden dene.', kod: 'SINIR' });
   return yanit(kitaplar ? { kitaplar } : { hata: 'Geniş arama şu an yanıt vermiyor.' });
 }
 
@@ -291,6 +296,7 @@ async function kapakIsi(b: { kapak: { id?: string; ad?: string; yazar?: string; 
   if (kapak && ozet) return yanit({ kapak, ozet });
   const ad = sade(f.ad), yazar = String(f.yazar ?? '').split(',')[0].trim(), soyad = sade(yazar).split(' ').pop();
   if (ad.length < 2 || !soyad) return yanit({ kapak, ozet: eski });
+  if (!await hakVar(b.token, 'kapak')) return yanit({ hata: 'Arama hakkı şimdilik doldu.', kod: 'SINIR' });
   // Goodreads'ten kapak alınmadığı için yalnızca 1000Kitap aranır
   const bul = (ek = '') => binKitapAra(`${String(f.ad).slice(0, 80)}${ek} ${yazar.slice(0, 40)}`, 8);
   const tamamla = (l: Kitap[]) => {
