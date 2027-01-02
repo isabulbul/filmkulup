@@ -123,7 +123,15 @@ function kitapOku(html: string, adres: string) {
   for (const m of html.matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
     try { for (const x of [JSON.parse(m[1])].flat().flatMap((o) => o?.['@graph'] ?? [o])) if ([x?.['@type']].flat().includes('Book')) k ??= x; } catch { /* bozuk blok atlanır */ }
   }
-  const meta = (ad: string) => metin(html.match(new RegExp(`<meta[^>]*(?:property|name)="${ad}"[^>]*content="([^"]*)"`, 'i'))?.[1]);
+  const meta = (ad: string) => {
+    // Tırnak içindeki ">" etiketi bitirmez; aynı etikette hem name hem property olabilir
+    for (const [tag] of html.matchAll(/<meta\b(?:"[^"]*"|'[^']*'|[^'">])*>/gi)) {
+      const oz = [...tag.matchAll(/\s(property|name|content)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)].map((m) => [m[1].toLowerCase(), m[2] ?? m[3]]);
+      const val = oz.find(([a]) => a === 'content');
+      if (val && oz.some(([a, v]) => a !== 'content' && v.toLowerCase() === ad.toLowerCase())) return metin(val[1]);
+    }
+    return '';
+  };
   const goodreads = adres.includes('goodreads.com'), binKitap = adres.includes('1000kitap.com');
   if (!k && !(binKitap && meta('og:type') === 'book')) return null;
   const [bAd, bYazar] = binKitap ? meta('og:title').replace(/\s*-\s*1000Kitap$/i, '').split(/\s+-\s+(?=[^-]+$)/) : [];
@@ -140,8 +148,14 @@ function kitapOku(html: string, adres: string) {
 }
 
 const yanit = (v: unknown) => Response.json(v, { headers: CORS });
-const uyeMi = async (token: unknown) => { try { await sql`select id from kulup.uye_bul(${String(token ?? '')})`; return true; } catch { return false; } };
-const OTURUM = { hata: 'Oturumun kapanmış, yeniden giriş yap.' };
+// Yalnızca veritabanı oturumu tanımadığını söylerse üye değildir; bağlantı hatası oturumu kapattırmasın diye yukarı atılır
+const uyeMi = async (token: unknown) => {
+  try { await sql`select id from kulup.uye_bul(${String(token ?? '')})`; return true; } catch (e) {
+    if (String((e as Error)?.message).includes('OTURUM_YOK')) return false;
+    throw e;
+  }
+};
+const OTURUM = { hata: 'Oturumun kapanmış, yeniden giriş yap.', kod: 'OTURUM_YOK' };
 
 async function linkIsi(b: { link: string; token: string }) {
   if (!await uyeMi(b.token)) return yanit(OTURUM);
@@ -246,10 +260,10 @@ async function genisIsi(b: { ara: string; token: string }) {
   return yanit(kitaplar ? { kitaplar } : { hata: 'Geniş arama şu an yanıt vermiyor.' });
 }
 
-// Ciltli eserlerde başka cildin kapağı alınmasın diye ad, cilt numarasından ayrılır ("Cilt 1", "1. Cilt", "Tarihi 1")
+// Ciltli eserlerde başka cildin kapağı alınmasın diye ad, cilt numarasından ayrılır ("Cilt 1", "1. Cilt", "Tarihi 1", "Tarihi 1 - Antik Felsefe"). Başta duran sayı addandır ("12 Öfkeli Adam")
 function ciltAyir(ad: string) {
-  const a = sade(ad), m = a.match(/\bcilt (\d{1,2})\b|\b(\d{1,2}) cilt\b|\b(\d{1,2})\b/), takim = /\b(takim|set|butun ciltler)\b/.test(a);
-  return { no: takim ? 'takim' : m ? String(+(m[1] ?? m[2] ?? m[3])) : '', ad: a.replace(m?.[0] ?? /$^/, ' ').replace(/\b(cilt|takim|set|kutulu)\b/g, ' ').replace(/\s+/g, ' ').trim() };
+  const a = sade(ad), m = a.match(/\bcilt (\d{1,2})\b|\b(\d{1,2}) cilt\b/) ?? a.match(/(?<=\S )(\d{1,2})\b/), takim = /\b(takim|set|butun ciltler)\b/.test(a);
+  return { no: takim ? 'takim' : m ? String(+(m[1] ?? m[2])) : '', ad: (m ? a.slice(0, m.index) + ' ' + a.slice(m.index! + m[0].length) : a).replace(/\b(cilt|takim|set|kutulu)\b/g, ' ').replace(/\s+/g, ' ').trim() };
 }
 // Aynı yazarın aynı kitabı; ISBN'i tutan, sonra adı ve cildi tam uyan, cilt yazılmamışsa 1. cilt, o da yoksa takım (takım görselleri çoğu kez kutu ya da sırt fotoğrafıdır)
 function kitapSec(f: { ad: string; isbn?: string }, soyad: string, kitaplar: Kitap[], uygun: (k: Kitap) => boolean) {
@@ -300,9 +314,16 @@ Deno.serve(async (istek) => {
   if (istek.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   if (istek.method === 'POST') {
     const b = await istek.json().catch(() => null);
-    if (b?.link) return await linkIsi(b);
-    if (b?.ara) return await genisIsi(b);
-    if (b?.kapak) return await kapakIsi(b);
+    if (b?.link || b?.ara || b?.kapak) {
+      try {
+        if (b.link) return await linkIsi(b);
+        if (b.ara) return await genisIsi(b);
+        if (b.kapak) return await kapakIsi(b);
+      } catch (e) {
+        console.error('iş hatası', String(e));
+        return yanit({ hata: 'Sunucu şu an yanıt vermiyor. Biraz sonra yeniden dene.' });
+      }
+    }
   }
   try {
     const k = await anahtarlar();

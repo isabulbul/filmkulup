@@ -57,7 +57,7 @@ window.KITAP = (() => {
     const { feed } = await json(`${GOOGLE}?q=${encodeURIComponent(q)}&alt=json&max-results=${n}`, sinyal, 2500);
     // Google içinde geçen metinleri de getirir; adında ya da yazarında aranan sözcükler olmayanlar elenir
     const s = sade(q).split(' ').filter(x => x.length > 1);
-    return (feed.entry || []).map(googleKitap).filter(k => /^[\w-]{6,20}$/.test(k.g) && k.yazar && s.every(x => sade(`${k.ad} ${k.yazar}`).includes(x)));
+    return (feed?.entry || []).map(googleKitap).filter(k => /^[\w-]{6,20}$/.test(k.g) && k.yazar && s.every(x => sade(`${k.ad} ${k.yazar}`).includes(x)));
   }
 
   const onceki = new Map();
@@ -85,7 +85,10 @@ window.KITAP = (() => {
   }
 
   const turkce = s => /[ğışİŞĞ]/.test(s) || / (ve|bir|için) /.test(s);
-  const ozetTemizle = s => String(s?.value ?? s ?? '').split(/\r?\n-{4,}|\(\[source\]/i)[0].replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<[^>]*>/g, '').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\r/g, '').trim();
+  const HTML_VARLIK = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+  const ozetTemizle = s => String(s?.value ?? s ?? '').split(/\r?\n-{4,}|\(\[source\]/i)[0].replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<[^>]*>/g, '')
+    .replace(/&(#x?[0-9a-f]+|\w+);/gi, (t, k) => k[0] === '#' ? String.fromCodePoint(Math.min(0x10ffff, parseInt(k.replace(/^#x?/i, ''), /^#x/i.test(k) ? 16 : 10) || 32)) : (Object.hasOwn(HTML_VARLIK, k.toLowerCase()) ? HTML_VARLIK[k.toLowerCase()] : t))
+    .replace(/\r/g, '').trim();
   // Seçilen kitabın açıklaması; Türkçesi varsa o
   async function ozetBul(k) {
     if (k.ozet?.length > 400 && turkce(k.ozet)) return k.ozet;
@@ -104,7 +107,7 @@ window.KITAP = (() => {
     const r = await createImageBitmap(dosya, { imageOrientation: 'from-image' });
     const o = Math.min(1, 420 / r.width, 640 / r.height), t = document.createElement('canvas');
     t.width = Math.round(r.width * o); t.height = Math.round(r.height * o);
-    t.getContext('2d').drawImage(r, 0, 0, t.width, t.height); r.close();
+    const cz = t.getContext('2d'); cz.fillStyle = '#fff'; cz.fillRect(0, 0, t.width, t.height); cz.drawImage(r, 0, 0, t.width, t.height); r.close();
     for (const k of [.8, .65, .5, .35]) { const v = t.toDataURL('image/jpeg', k); if (v.length < 120000) return v; }
     throw new Error('boyut');
   }

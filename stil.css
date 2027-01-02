@@ -478,7 +478,7 @@ dialog #bildirim { bottom: calc(var(--alt-bosluk) + 24px); }
   .film-ust h2 { font-size: 42px; }
   dialog { margin-bottom: auto; }
 }
-@media (prefers-reduced-transparency: reduce) { #kenar { display: none; } .kart, #alt, dialog { -webkit-backdrop-filter: none; backdrop-filter: none; background: light-dark(#f4f0ea, #2a1f19); } }
+@media (prefers-reduced-transparency: reduce) { #kenar { display: none; } .kart, #alt, #menu, #bildirim, .seg, dialog { -webkit-backdrop-filter: none; backdrop-filter: none; background: light-dark(#f4f0ea, #2a1f19); } }
 /* Açma-kapama düğmeleri dışarıda: kendi küçük hareketleri, telefonunkiler gibi, her zaman oynar */
 [data-hareket=kapali] :not(.secim input), [data-hareket=kapali] :not(.secim input)::before, [data-hareket=kapali] :not(.secim input)::after { animation: none !important; transition: none !important; }
 

@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20270102120532';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20270102130222';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -182,7 +182,7 @@ async function kapaklariBul() {
   for (const a of [D.haftanin, ...D.adaylar, ...D.izlenenler]) {
     if (!a || !document.querySelector(`[data-bul="${a.imdb}"]`)) continue;
     const { k: u } = await eksikBul(a.imdb, a.film);
-    if (u) { kapakGoster(a.imdb, u); gorunumUygula(); }
+    if (u) { kapakGoster(a.imdb, u); if (a.imdb === D?.haftanin?.imdb) gorunumUygula(); }   // zemin yalnız seçilenin kapağını kullanır
   }
 }
 async function fotolariGetir() {
@@ -190,7 +190,7 @@ async function fotolariGetir() {
     if (!fotolar.has(id)) { fotolar.set(id, ''); const v = await cagir('fk_kapak', { p_token: token, p_id: id }).catch(() => ''); if (v) fotolar.set(id, v); else { fotolar.delete(id); continue; } }
     if (!fotolar.get(id)) continue;
     for (const x of document.querySelectorAll(`[data-foto="${id}"]`)) { const r = new Image(); r.alt = ''; r.src = fotolar.get(id); x.replaceWith(r); }
-    gorunumUygula();
+    if (id === D?.haftanin?.imdb) gorunumUygula();
   }
 }
 // Filmde IMDb, kitapta Goodreads; kitap 1000Kitap ya da idefix linkiyle eklendiyse o sayfa
@@ -396,8 +396,12 @@ async function genisAra() {
   goster();
 }
 
-const sunucuIsi = async (is, sinyal) => (await fetch(`${AYAR.supabaseAdresi.replace(/\/+$/, '')}/functions/v1/bildirim`, { method: 'POST', signal: sinyal,
-  headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...is, token }) })).json();
+const sunucuIsi = async (is, sinyal) => {
+  const t = token, y = await (await fetch(`${AYAR.supabaseAdresi.replace(/\/+$/, '')}/functions/v1/bildirim`, { method: 'POST', signal: sinyal,
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...is, token: t }) })).json();
+  if (y?.kod === 'OTURUM_YOK') { oturumuKapat(t); throw new Error('Oturumun kapanmış, yeniden giriş yap.'); }
+  return y;
+};
 
 // Sayfayı sunucudaki işlev okur; tarayıcı başka siteleri okuyamaz
 async function linkOku(link, sinyal) {
@@ -542,7 +546,7 @@ function menuKapat(odakla) {
   m.kapaninca?.(); menu = null;
   satir?.classList.remove('secik'); d?.setAttribute('aria-expanded', 'false');
   if (odakla) d?.focus({ preventScroll: true });
-  if (azHareket() || !acilan || !menuKutu.matches(':popover-open')) return menuBitir();
+  if (azHareket() || !acilan?.yer || !menuKutu.matches(':popover-open')) return menuBitir();   // yer yoksa satır görünmüyordu, hiç açılmadı
   menuKutu.inert = true;
   if (!d) { const c = acilan; menuKutu.animate({ opacity: 0 }, { duration: 120, fill: 'forwards' }).onfinish = () => { if (acilan === c) menuBitir(); }; c.yon = 0; return; }   // satırı silindiyse olduğu yerde söner
   if (acilan.dugme !== d) { acilan.dugme = d; if (!acilan.nokta) d.classList.add('eridi'); }
@@ -680,7 +684,9 @@ function damlaCizici() {
     return d;
   };
   const ciz = (c, son) => {
-    const { a, x, y, w, h, asagi } = c.yer, yon = asagi ? 1 : -1, X = Math.min(a.x, x) - PAY, Y = Math.min(a.y, y) - PAY, k = menuKutu.style, ic = c.ic.style;
+    const { a, x, y, w, h, asagi } = c.yer;
+    if (!a || a.w < 1 || a.h < 1 || w < 1 || h < 1) return;
+    const yon = asagi ? 1 : -1, X = Math.min(a.x, x) - PAY, Y = Math.min(a.y, y) - PAY, k = menuKutu.style, ic = c.ic.style;
     const A = { ...a, x: a.x - X, y: a.y - Y }, C = { x: x - X, y: y - Y, w, h }, o = [A.x, A.y, a.w, a.h, C.x, C.y, w, h].map(v => v.toFixed(1)).join();
     if (o !== olcu) {
       if (!kareler) hesapla(A, C, yon);
@@ -706,6 +712,7 @@ function damlaCizici() {
   return {
     ilerle(c, dt) {
       if (kareler) t = Math.min(t, (kareler.length - 1) * ADIM) + dt * (c.yon > 0 ? HIZ : -KAPANIS);
+      if (c.yon < 0 && !kareler) return false;
       if (c.yon < 0 && !c.kisaldi) { c.kisaldi = true; let i = kareler.length - 1; while (i > 1 && kareler[i].ac > .985) i--; t = Math.min(t, i * ADIM); }   // durulmuş son kısım geri oynatılmaz
       if (kareler && (c.yon > 0 ? t >= (kareler.length - 1) * ADIM : t <= 0)) return false;
       ciz(c);
@@ -1419,13 +1426,16 @@ const LASTIK = 18, lastikOlc = a => Math.sign(a) * LASTIK * (1 - 1 / (Math.abs(a
 function lastikKoy(c, l) {
   c.lastik = Math.abs(l) < .05 ? 0 : l;
   const s = c.kutu.style, W = c.kutu.offsetWidth, uzama = Math.abs(c.lastik) * .75;   // karşı uç yerinde kalır
+  if (c.lastik && !W) return;   // gizliyken esnetilmez, ama toparlanması yazılır
   s.scale = c.lastik ? `${(1 + uzama / W).toFixed(5)} ${(1 - uzama * .004).toFixed(5)}` : ''; s.translate = c.lastik ? `${(Math.sign(c.lastik) * uzama / 2).toFixed(2)}px` : '';
 }
 function lastikBirak(c) {
   const l = c.lastik, bas = performance.now();
   if (!l) return;
+  if (azHareket() || !c.kutu.isConnected) return lastikKoy(c, 0);
   const adim = () => {
     if (tutus?.c === c && tutus.suruyor) return;
+    if (!c.kutu.isConnected) return lastikKoy(c, 0);
     const t = (performance.now() - bas) / 1000;
     lastikKoy(c, t > .6 ? 0 : l * Math.exp(-t * 8) * Math.cos(t * 21));
     if (t <= .6) requestAnimationFrame(adim);
@@ -1577,7 +1587,7 @@ const ISLER = {
   'liste-sec'(d) {
     const s = pencere.querySelector('#' + d.dataset.id);
     menuKapat(true);
-    if (s.selectedIndex === +d.dataset.n) return;
+    if (!s || s.selectedIndex === +d.dataset.n) return;
     s.selectedIndex = +d.dataset.n; pencere.querySelector(`[data-secici="${s.id}"] .secici span`).textContent = s.selectedOptions[0].text;
     for (const o of ['input', 'change']) s.dispatchEvent(new Event(o, { bubbles: true }));
   },
