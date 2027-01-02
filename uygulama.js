@@ -179,19 +179,23 @@ function kapakGoster(id, u) {
   for (const x of document.querySelectorAll(`[data-bul="${id}"]`)) { const r = new Image(); r.alt = ''; r.src = u; x.replaceWith(r); }
 }
 async function kapaklariBul() {
+  let degisti = false;
   for (const a of [D.haftanin, ...D.adaylar, ...D.izlenenler]) {
     if (!a || !document.querySelector(`[data-bul="${a.imdb}"]`)) continue;
     const { k: u } = await eksikBul(a.imdb, a.film);
-    if (u) { kapakGoster(a.imdb, u); gorunumUygula(); }
+    if (u) { kapakGoster(a.imdb, u); degisti = true; }
   }
+  if (degisti) gorunumUygula();
 }
 async function fotolariGetir() {
+  let degisti = false;
   for (const id of new Set([...document.querySelectorAll('[data-foto]')].map(x => x.dataset.foto))) {
     if (!fotolar.has(id)) { fotolar.set(id, ''); const v = await cagir('fk_kapak', { p_token: token, p_id: id }).catch(() => ''); if (v) fotolar.set(id, v); else { fotolar.delete(id); continue; } }
     if (!fotolar.get(id)) continue;
     for (const x of document.querySelectorAll(`[data-foto="${id}"]`)) { const r = new Image(); r.alt = ''; r.src = fotolar.get(id); x.replaceWith(r); }
-    gorunumUygula();
+    degisti = true;
   }
+  if (degisti) gorunumUygula();
 }
 // Filmde IMDb, kitapta Goodreads; kitap 1000Kitap ya da idefix linkiyle eklendiyse o sayfa
 function kaynakLink(id, f) {
@@ -396,8 +400,12 @@ async function genisAra() {
   goster();
 }
 
-const sunucuIsi = async (is, sinyal) => (await fetch(`${AYAR.supabaseAdresi.replace(/\/+$/, '')}/functions/v1/bildirim`, { method: 'POST', signal: sinyal,
-  headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...is, token }) })).json();
+const sunucuIsi = async (is, sinyal) => {
+  const t = token, y = await (await fetch(`${AYAR.supabaseAdresi.replace(/\/+$/, '')}/functions/v1/bildirim`, { method: 'POST', signal: sinyal,
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...is, token: t }) })).json();
+  if (y?.kod === 'OTURUM_YOK' || y?.hata === 'Oturumun kapanmış, yeniden giriş yap.') { oturumuKapat(t); throw new Error('Oturumun kapanmış, yeniden giriş yap.'); }
+  return y;
+};
 
 // Sayfayı sunucudaki işlev okur; tarayıcı başka siteleri okuyamaz
 async function linkOku(link, sinyal) {
@@ -528,7 +536,7 @@ function menuAc(dugme, klavyeyle, nokta) {
   ic.style.width = menu.en + 'px';
   acilan = { ic, dugme, nokta, rol: y.rol, yon: 1, onceki: 0, yer: null, cizici: y.rol ? damlaCizici() : buyumeCizici() };
   menuYerlestir();
-  if (!menu) return false;
+  if (!menu) { menuBitir(); return false; }
   ic.style.height = acilan.yer.h + 'px'; ic.classList.toggle('uzun', menu.boy > acilan.yer.h + 1);
   const secili = y.rol && ic.querySelector('[aria-selected=true]');
   if (secili) ic.scrollTop = secili.offsetTop - (ic.clientHeight - secili.offsetHeight) / 2;
@@ -680,7 +688,9 @@ function damlaCizici() {
     return d;
   };
   const ciz = (c, son) => {
-    const { a, x, y, w, h, asagi } = c.yer, yon = asagi ? 1 : -1, X = Math.min(a.x, x) - PAY, Y = Math.min(a.y, y) - PAY, k = menuKutu.style, ic = c.ic.style;
+    const { a, x, y, w, h, asagi } = c.yer;
+    if (!a || a.w < 1 || a.h < 1 || w < 1 || h < 1) return;
+    const yon = asagi ? 1 : -1, X = Math.min(a.x, x) - PAY, Y = Math.min(a.y, y) - PAY, k = menuKutu.style, ic = c.ic.style;
     const A = { ...a, x: a.x - X, y: a.y - Y }, C = { x: x - X, y: y - Y, w, h }, o = [A.x, A.y, a.w, a.h, C.x, C.y, w, h].map(v => v.toFixed(1)).join();
     if (o !== olcu) {
       if (!kareler) hesapla(A, C, yon);
@@ -1419,13 +1429,16 @@ const LASTIK = 18, lastikOlc = a => Math.sign(a) * LASTIK * (1 - 1 / (Math.abs(a
 function lastikKoy(c, l) {
   c.lastik = Math.abs(l) < .05 ? 0 : l;
   const s = c.kutu.style, W = c.kutu.offsetWidth, uzama = Math.abs(c.lastik) * .75;   // karşı uç yerinde kalır
+  if (!W) return;
   s.scale = c.lastik ? `${(1 + uzama / W).toFixed(5)} ${(1 - uzama * .004).toFixed(5)}` : ''; s.translate = c.lastik ? `${(Math.sign(c.lastik) * uzama / 2).toFixed(2)}px` : '';
 }
 function lastikBirak(c) {
   const l = c.lastik, bas = performance.now();
   if (!l) return;
+  if (azHareket() || !c.kutu.isConnected) return lastikKoy(c, 0);
   const adim = () => {
     if (tutus?.c === c && tutus.suruyor) return;
+    if (!c.kutu.isConnected) return lastikKoy(c, 0);
     const t = (performance.now() - bas) / 1000;
     lastikKoy(c, t > .6 ? 0 : l * Math.exp(-t * 8) * Math.cos(t * 21));
     if (t <= .6) requestAnimationFrame(adim);
@@ -1577,7 +1590,7 @@ const ISLER = {
   'liste-sec'(d) {
     const s = pencere.querySelector('#' + d.dataset.id);
     menuKapat(true);
-    if (s.selectedIndex === +d.dataset.n) return;
+    if (!s || s.selectedIndex === +d.dataset.n) return;
     s.selectedIndex = +d.dataset.n; pencere.querySelector(`[data-secici="${s.id}"] .secici span`).textContent = s.selectedOptions[0].text;
     for (const o of ['input', 'change']) s.dispatchEvent(new Event(o, { bubbles: true }));
   },

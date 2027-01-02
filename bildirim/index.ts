@@ -123,7 +123,16 @@ function kitapOku(html: string, adres: string) {
   for (const m of html.matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
     try { for (const x of [JSON.parse(m[1])].flat().flatMap((o) => o?.['@graph'] ?? [o])) if ([x?.['@type']].flat().includes('Book')) k ??= x; } catch { /* bozuk blok atlanır */ }
   }
-  const meta = (ad: string) => metin(html.match(new RegExp(`<meta[^>]*(?:property|name)="${ad}"[^>]*content="([^"]*)"`, 'i'))?.[1]);
+  const meta = (ad: string) => {
+    for (const m of html.matchAll(/<meta\b[^>]*>/gi)) {
+      const tag = m[0];
+      const prop = tag.match(/\b(?:property|name)\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+      if ((prop?.[1] ?? prop?.[2])?.toLowerCase() !== ad.toLowerCase()) continue;
+      const val = tag.match(/\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+      if (val) return metin(val[1] ?? val[2]);
+    }
+    return '';
+  };
   const goodreads = adres.includes('goodreads.com'), binKitap = adres.includes('1000kitap.com');
   if (!k && !(binKitap && meta('og:type') === 'book')) return null;
   const [bAd, bYazar] = binKitap ? meta('og:title').replace(/\s*-\s*1000Kitap$/i, '').split(/\s+-\s+(?=[^-]+$)/) : [];
@@ -141,7 +150,7 @@ function kitapOku(html: string, adres: string) {
 
 const yanit = (v: unknown) => Response.json(v, { headers: CORS });
 const uyeMi = async (token: unknown) => { try { await sql`select id from kulup.uye_bul(${String(token ?? '')})`; return true; } catch { return false; } };
-const OTURUM = { hata: 'Oturumun kapanmış, yeniden giriş yap.' };
+const OTURUM = { hata: 'Oturumun kapanmış, yeniden giriş yap.', kod: 'OTURUM_YOK' };
 
 async function linkIsi(b: { link: string; token: string }) {
   if (!await uyeMi(b.token)) return yanit(OTURUM);
@@ -246,10 +255,10 @@ async function genisIsi(b: { ara: string; token: string }) {
   return yanit(kitaplar ? { kitaplar } : { hata: 'Geniş arama şu an yanıt vermiyor.' });
 }
 
-// Ciltli eserlerde başka cildin kapağı alınmasın diye ad, cilt numarasından ayrılır ("Cilt 1", "1. Cilt", "Tarihi 1")
+// Ciltli eserlerde başka cildin kapağı alınmasın diye ad, cilt numarasından ayrılır ("Cilt 1", "1. Cilt", sonda "1")
 function ciltAyir(ad: string) {
-  const a = sade(ad), m = a.match(/\bcilt (\d{1,2})\b|\b(\d{1,2}) cilt\b|\b(\d{1,2})\b/), takim = /\b(takim|set|butun ciltler)\b/.test(a);
-  return { no: takim ? 'takim' : m ? String(+(m[1] ?? m[2] ?? m[3])) : '', ad: a.replace(m?.[0] ?? /$^/, ' ').replace(/\b(cilt|takim|set|kutulu)\b/g, ' ').replace(/\s+/g, ' ').trim() };
+  const a = sade(ad), m = a.match(/\bcilt (\d{1,2})\b|\b(\d{1,2}) cilt\b/) ?? a.match(/\s(\d{1,2})$/), takim = /\b(takim|set|butun ciltler)\b/.test(a);
+  return { no: takim ? 'takim' : m ? String(+(m[1] ?? m[2])) : '', ad: a.replace(m?.[0] ?? /$^/, ' ').replace(/\b(cilt|takim|set|kutulu)\b/g, ' ').replace(/\s+/g, ' ').trim() };
 }
 // Aynı yazarın aynı kitabı; ISBN'i tutan, sonra adı ve cildi tam uyan, cilt yazılmamışsa 1. cilt, o da yoksa takım (takım görselleri çoğu kez kutu ya da sırt fotoğrafıdır)
 function kitapSec(f: { ad: string; isbn?: string }, soyad: string, kitaplar: Kitap[], uygun: (k: Kitap) => boolean) {
@@ -300,9 +309,16 @@ Deno.serve(async (istek) => {
   if (istek.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   if (istek.method === 'POST') {
     const b = await istek.json().catch(() => null);
-    if (b?.link) return await linkIsi(b);
-    if (b?.ara) return await genisIsi(b);
-    if (b?.kapak) return await kapakIsi(b);
+    if (b?.link || b?.ara || b?.kapak) {
+      try {
+        if (b.link) return await linkIsi(b);
+        if (b.ara) return await genisIsi(b);
+        if (b.kapak) return await kapakIsi(b);
+      } catch (e) {
+        console.error('iş hatası', String(e));
+        return yanit({ hata: 'Sunucu şu an yanıt vermiyor. Biraz sonra yeniden dene.' });
+      }
+    }
   }
   try {
     const k = await anahtarlar();
