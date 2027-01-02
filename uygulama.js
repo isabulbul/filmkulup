@@ -1,6 +1,6 @@
 'use strict';
 {
-const SURUM = '20270102120532';   // surum.sh yazar, elle değiştirmeyin
+const SURUM = '20270102130222';   // surum.sh yazar, elle değiştirmeyin
 const CINEMETA = 'https://v3-cinemeta.strem.io';
 const GUN_IYELIK = ['pazarı', 'pazartesisi', 'salısı', 'çarşambası', 'perşembesi', 'cuması', 'cumartesisi'];
 const GUNLER = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
@@ -179,23 +179,19 @@ function kapakGoster(id, u) {
   for (const x of document.querySelectorAll(`[data-bul="${id}"]`)) { const r = new Image(); r.alt = ''; r.src = u; x.replaceWith(r); }
 }
 async function kapaklariBul() {
-  let degisti = false;
   for (const a of [D.haftanin, ...D.adaylar, ...D.izlenenler]) {
     if (!a || !document.querySelector(`[data-bul="${a.imdb}"]`)) continue;
     const { k: u } = await eksikBul(a.imdb, a.film);
-    if (u) { kapakGoster(a.imdb, u); degisti = true; }
+    if (u) { kapakGoster(a.imdb, u); if (a.imdb === D?.haftanin?.imdb) gorunumUygula(); }   // zemin yalnız seçilenin kapağını kullanır
   }
-  if (degisti) gorunumUygula();
 }
 async function fotolariGetir() {
-  let degisti = false;
   for (const id of new Set([...document.querySelectorAll('[data-foto]')].map(x => x.dataset.foto))) {
     if (!fotolar.has(id)) { fotolar.set(id, ''); const v = await cagir('fk_kapak', { p_token: token, p_id: id }).catch(() => ''); if (v) fotolar.set(id, v); else { fotolar.delete(id); continue; } }
     if (!fotolar.get(id)) continue;
     for (const x of document.querySelectorAll(`[data-foto="${id}"]`)) { const r = new Image(); r.alt = ''; r.src = fotolar.get(id); x.replaceWith(r); }
-    degisti = true;
+    if (id === D?.haftanin?.imdb) gorunumUygula();
   }
-  if (degisti) gorunumUygula();
 }
 // Filmde IMDb, kitapta Goodreads; kitap 1000Kitap ya da idefix linkiyle eklendiyse o sayfa
 function kaynakLink(id, f) {
@@ -403,7 +399,7 @@ async function genisAra() {
 const sunucuIsi = async (is, sinyal) => {
   const t = token, y = await (await fetch(`${AYAR.supabaseAdresi.replace(/\/+$/, '')}/functions/v1/bildirim`, { method: 'POST', signal: sinyal,
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...is, token: t }) })).json();
-  if (y?.kod === 'OTURUM_YOK' || y?.hata === 'Oturumun kapanmış, yeniden giriş yap.') { oturumuKapat(t); throw new Error('Oturumun kapanmış, yeniden giriş yap.'); }
+  if (y?.kod === 'OTURUM_YOK') { oturumuKapat(t); throw new Error('Oturumun kapanmış, yeniden giriş yap.'); }
   return y;
 };
 
@@ -536,7 +532,7 @@ function menuAc(dugme, klavyeyle, nokta) {
   ic.style.width = menu.en + 'px';
   acilan = { ic, dugme, nokta, rol: y.rol, yon: 1, onceki: 0, yer: null, cizici: y.rol ? damlaCizici() : buyumeCizici() };
   menuYerlestir();
-  if (!menu) { menuBitir(); return false; }
+  if (!menu) return false;
   ic.style.height = acilan.yer.h + 'px'; ic.classList.toggle('uzun', menu.boy > acilan.yer.h + 1);
   const secili = y.rol && ic.querySelector('[aria-selected=true]');
   if (secili) ic.scrollTop = secili.offsetTop - (ic.clientHeight - secili.offsetHeight) / 2;
@@ -550,7 +546,7 @@ function menuKapat(odakla) {
   m.kapaninca?.(); menu = null;
   satir?.classList.remove('secik'); d?.setAttribute('aria-expanded', 'false');
   if (odakla) d?.focus({ preventScroll: true });
-  if (azHareket() || !acilan || !menuKutu.matches(':popover-open')) return menuBitir();
+  if (azHareket() || !acilan?.yer || !menuKutu.matches(':popover-open')) return menuBitir();   // yer yoksa satır görünmüyordu, hiç açılmadı
   menuKutu.inert = true;
   if (!d) { const c = acilan; menuKutu.animate({ opacity: 0 }, { duration: 120, fill: 'forwards' }).onfinish = () => { if (acilan === c) menuBitir(); }; c.yon = 0; return; }   // satırı silindiyse olduğu yerde söner
   if (acilan.dugme !== d) { acilan.dugme = d; if (!acilan.nokta) d.classList.add('eridi'); }
@@ -716,6 +712,7 @@ function damlaCizici() {
   return {
     ilerle(c, dt) {
       if (kareler) t = Math.min(t, (kareler.length - 1) * ADIM) + dt * (c.yon > 0 ? HIZ : -KAPANIS);
+      if (c.yon < 0 && !kareler) return false;
       if (c.yon < 0 && !c.kisaldi) { c.kisaldi = true; let i = kareler.length - 1; while (i > 1 && kareler[i].ac > .985) i--; t = Math.min(t, i * ADIM); }   // durulmuş son kısım geri oynatılmaz
       if (kareler && (c.yon > 0 ? t >= (kareler.length - 1) * ADIM : t <= 0)) return false;
       ciz(c);
@@ -1429,7 +1426,7 @@ const LASTIK = 18, lastikOlc = a => Math.sign(a) * LASTIK * (1 - 1 / (Math.abs(a
 function lastikKoy(c, l) {
   c.lastik = Math.abs(l) < .05 ? 0 : l;
   const s = c.kutu.style, W = c.kutu.offsetWidth, uzama = Math.abs(c.lastik) * .75;   // karşı uç yerinde kalır
-  if (!W) return;
+  if (c.lastik && !W) return;   // gizliyken esnetilmez, ama toparlanması yazılır
   s.scale = c.lastik ? `${(1 + uzama / W).toFixed(5)} ${(1 - uzama * .004).toFixed(5)}` : ''; s.translate = c.lastik ? `${(Math.sign(c.lastik) * uzama / 2).toFixed(2)}px` : '';
 }
 function lastikBirak(c) {

@@ -124,12 +124,11 @@ function kitapOku(html: string, adres: string) {
     try { for (const x of [JSON.parse(m[1])].flat().flatMap((o) => o?.['@graph'] ?? [o])) if ([x?.['@type']].flat().includes('Book')) k ??= x; } catch { /* bozuk blok atlanır */ }
   }
   const meta = (ad: string) => {
-    for (const m of html.matchAll(/<meta\b[^>]*>/gi)) {
-      const tag = m[0];
-      const prop = tag.match(/\b(?:property|name)\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
-      if ((prop?.[1] ?? prop?.[2])?.toLowerCase() !== ad.toLowerCase()) continue;
-      const val = tag.match(/\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
-      if (val) return metin(val[1] ?? val[2]);
+    // Tırnak içindeki ">" etiketi bitirmez; aynı etikette hem name hem property olabilir
+    for (const [tag] of html.matchAll(/<meta\b(?:"[^"]*"|'[^']*'|[^'">])*>/gi)) {
+      const oz = [...tag.matchAll(/\s(property|name|content)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)].map((m) => [m[1].toLowerCase(), m[2] ?? m[3]]);
+      const val = oz.find(([a]) => a === 'content');
+      if (val && oz.some(([a, v]) => a !== 'content' && v.toLowerCase() === ad.toLowerCase())) return metin(val[1]);
     }
     return '';
   };
@@ -149,7 +148,13 @@ function kitapOku(html: string, adres: string) {
 }
 
 const yanit = (v: unknown) => Response.json(v, { headers: CORS });
-const uyeMi = async (token: unknown) => { try { await sql`select id from kulup.uye_bul(${String(token ?? '')})`; return true; } catch { return false; } };
+// Yalnızca veritabanı oturumu tanımadığını söylerse üye değildir; bağlantı hatası oturumu kapattırmasın diye yukarı atılır
+const uyeMi = async (token: unknown) => {
+  try { await sql`select id from kulup.uye_bul(${String(token ?? '')})`; return true; } catch (e) {
+    if (String((e as Error)?.message).includes('OTURUM_YOK')) return false;
+    throw e;
+  }
+};
 const OTURUM = { hata: 'Oturumun kapanmış, yeniden giriş yap.', kod: 'OTURUM_YOK' };
 
 async function linkIsi(b: { link: string; token: string }) {
@@ -255,10 +260,10 @@ async function genisIsi(b: { ara: string; token: string }) {
   return yanit(kitaplar ? { kitaplar } : { hata: 'Geniş arama şu an yanıt vermiyor.' });
 }
 
-// Ciltli eserlerde başka cildin kapağı alınmasın diye ad, cilt numarasından ayrılır ("Cilt 1", "1. Cilt", sonda "1")
+// Ciltli eserlerde başka cildin kapağı alınmasın diye ad, cilt numarasından ayrılır ("Cilt 1", "1. Cilt", "Tarihi 1", "Tarihi 1 - Antik Felsefe"). Başta duran sayı addandır ("12 Öfkeli Adam")
 function ciltAyir(ad: string) {
-  const a = sade(ad), m = a.match(/\bcilt (\d{1,2})\b|\b(\d{1,2}) cilt\b/) ?? a.match(/\s(\d{1,2})$/), takim = /\b(takim|set|butun ciltler)\b/.test(a);
-  return { no: takim ? 'takim' : m ? String(+(m[1] ?? m[2])) : '', ad: a.replace(m?.[0] ?? /$^/, ' ').replace(/\b(cilt|takim|set|kutulu)\b/g, ' ').replace(/\s+/g, ' ').trim() };
+  const a = sade(ad), m = a.match(/\bcilt (\d{1,2})\b|\b(\d{1,2}) cilt\b/) ?? a.match(/(?<=\S )(\d{1,2})\b/), takim = /\b(takim|set|butun ciltler)\b/.test(a);
+  return { no: takim ? 'takim' : m ? String(+(m[1] ?? m[2])) : '', ad: (m ? a.slice(0, m.index) + ' ' + a.slice(m.index! + m[0].length) : a).replace(/\b(cilt|takim|set|kutulu)\b/g, ' ').replace(/\s+/g, ' ').trim() };
 }
 // Aynı yazarın aynı kitabı; ISBN'i tutan, sonra adı ve cildi tam uyan, cilt yazılmamışsa 1. cilt, o da yoksa takım (takım görselleri çoğu kez kutu ya da sırt fotoğrafıdır)
 function kitapSec(f: { ad: string; isbn?: string }, soyad: string, kitaplar: Kitap[], uygun: (k: Kitap) => boolean) {

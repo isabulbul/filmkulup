@@ -87,7 +87,7 @@ window.KITAP = (() => {
   const turkce = s => /[ğışİŞĞ]/.test(s) || / (ve|bir|için) /.test(s);
   const HTML_VARLIK = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
   const ozetTemizle = s => String(s?.value ?? s ?? '').split(/\r?\n-{4,}|\(\[source\]/i)[0].replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<[^>]*>/g, '')
-    .replace(/&(#x?[0-9a-f]+|\w+);/gi, (t, k) => k[0] === '#' ? String.fromCodePoint(Math.min(0x10ffff, parseInt(k.replace(/^#x?/i, ''), /^#x/i.test(k) ? 16 : 10) || 32)) : HTML_VARLIK[k.toLowerCase()] ?? t)
+    .replace(/&(#x?[0-9a-f]+|\w+);/gi, (t, k) => k[0] === '#' ? String.fromCodePoint(Math.min(0x10ffff, parseInt(k.replace(/^#x?/i, ''), /^#x/i.test(k) ? 16 : 10) || 32)) : (Object.hasOwn(HTML_VARLIK, k.toLowerCase()) ? HTML_VARLIK[k.toLowerCase()] : t))
     .replace(/\r/g, '').trim();
   // Seçilen kitabın açıklaması; Türkçesi varsa o
   async function ozetBul(k) {
